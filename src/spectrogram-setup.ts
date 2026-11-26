@@ -25,9 +25,9 @@ import {
   efficientResample,
   drawFrequencyLabels,
 } from './spectrogram-render-utils.js'
-import { computeFrequencies, type FrequencyParams } from './spectrogram-frequencies.js'
 import { createSpectrogramWorkerClient, type WorkerRequest } from './spectrogram-worker-client.js'
 import { abortError, createSpectrogramDrawTracker, rejected, toError } from './spectrogram-draw-tracker.js'
+import { createSpectrogramFrequencyCalculator } from './spectrogram-frequency-calculator.js'
 // Windowed rendering strategy: segment map, eviction, uncovered-range
 // detection and progressive loading live in this shared, host-agnostic module so the
 // `rendering: 'windowed'` path here and the deprecated spectrogram-windowed.ts shim (which
@@ -35,8 +35,6 @@ import { abortError, createSpectrogramDrawTracker, rejected, toError } from './s
 import {
   SegmentManager,
   renderFrequencySegment,
-  computeWindowedPixelsPerSecond,
-  deriveNoverlap,
   getScrollLeft as getWindowedScrollLeft,
   getViewportWidth as getWindowedViewportWidth,
 } from './spectrogram-windowing.js'
@@ -44,51 +42,6 @@ import {
 import { type BasePluginEvents } from './base-plugin.js'
 import { type PluginContext } from './define-plugin.js'
 import createElement, { isHTMLElement } from './dom.js'
-
-/**
- * The channel data a spectrogram analyzes for the sample range [startSample, endSample): one
- * entry per channel when split, otherwise a single entry with every channel averaged down to
- * mono (a mono buffer passes through unmixed). A segment is copied with slice() when `copy` is
- * set (for postMessage, which clones the whole backing buffer of a view), otherwise viewed with
- * subarray(); a mixed channel is always a fresh, segment-sized array.
- */
-function getAnalysisChannels(
-  audioBuffer: AudioBuffer,
-  split: boolean,
-  startSample = 0,
-  endSample?: number,
-  copy = false,
-): Float32Array[] {
-  const whole = startSample === 0 && endSample === undefined
-  const segment = (data: Float32Array) =>
-    copy ? data.slice(startSample, endSample) : whole ? data : data.subarray(startSample, endSample)
-
-  if (split) {
-    const channels: Float32Array[] = []
-    for (let c = 0; c < audioBuffer.numberOfChannels; c++) {
-      channels.push(segment(audioBuffer.getChannelData(c)))
-    }
-    return channels
-  }
-
-  const first = audioBuffer.getChannelData(0)
-  const channelCount = audioBuffer.numberOfChannels
-  if (channelCount <= 1) {
-    return [segment(first)]
-  }
-
-  const mixed = new Float32Array(first.subarray(startSample, endSample).length)
-  for (let c = 0; c < channelCount; c++) {
-    const data = audioBuffer.getChannelData(c).subarray(startSample, endSample)
-    for (let i = 0; i < mixed.length; i++) {
-      mixed[i] += data[i]
-    }
-  }
-  for (let i = 0; i < mixed.length; i++) {
-    mixed[i] /= channelCount
-  }
-  return [mixed]
-}
 
 // The worker constructor is injected (see spectrogramSetup's WorkerCtor param) rather than
 // imported directly here: `import ... from 'web-worker:./spectrogram-worker.ts'`
@@ -706,252 +659,24 @@ export function spectrogramSetup(
     ctx.emit('error', toError(error))
   }
 
-  async function calculateFrequenciesWithWorker(audioBuffer: AudioBuffer): Promise<Uint8Array[][]> {
-    if (!workerClient.worker) {
-      throw new Error('Worker not available')
-    }
-
-    // An explicit noverlap (including 0) is used as is; the width is only read for the automatic one
-    const requestNoverlap =
-      settings.noverlap ?? deriveNoverlap(settings.fftSamples, null, audioBuffer.length, getWidth())
-
-    // Prepare audio data for worker
-    const audioData = getAnalysisChannels(audioBuffer, effectiveSplitChannels())
-
-    return workerClient.post(audioData, {
-      startTime: 0,
-      endTime: audioBuffer.duration,
-      sampleRate: audioBuffer.sampleRate,
-      fftSamples: settings.fftSamples,
-      fftSize: settings.fftSize,
-      windowFunc: settings.windowFunc,
-      alpha: settings.alpha,
-      noverlap: requestNoverlap,
-      scale: settings.scale,
-      gainDB: settings.gainDB,
-      rangeDB: settings.rangeDB,
-      preEmphasis: settings.preEmphasis,
-      autoGain: settings.autoGain,
-      dynamicCompression: settings.dynamicCompression,
-      autoGainBufferBudgetBytes: autoGainBudgetBytes,
-      splitChannels: effectiveSplitChannels(),
-    })
-  }
-
-  async function getFrequencies(audioBuffer: AudioBuffer): Promise<Uint8Array[][]> {
-    const generation = drawTracker.generation
-    frequencyMax = frequencyMax || audioBuffer.sampleRate / 2
-    buffer = audioBuffer
-
-    // Use worker if enabled and available; a worker disposed after a runtime failure is
-    // re-created on the next computation (construction failures are latched as permanent)
-    // ctx.scope.disposed guards against recreating a worker for a plugin that's already been
-    // destroyed: destroy()'s teardown (ctx.scope.add, above) runs workerClient.dispose() once and
-    // relies on that being the LAST worker this plugin ever owns - a worker built here after
-    // that teardown already ran would never be terminated (nothing re-registers a fresh
-    // teardown for it after the scope has already disposed), a permanent live-Worker leak.
-    if (
-      useWebWorker &&
-      !workerClient.worker &&
-      !workerClient.constructionFailed &&
-      !ctx.scope.disposed &&
-      typeof Worker !== 'undefined'
-    ) {
-      workerClient.initialize()
-    }
-    if (useWebWorker && workerClient.worker) {
-      try {
-        return await calculateFrequenciesWithWorker(audioBuffer)
-      } catch (error) {
-        // A newer analysis terminated the worker: a supersession, not a failure
-        if (ctx.scope.disposed || generation !== drawTracker.generation) return []
-
-        if (!settings.fallbackToMainThread) {
-          // Surface the failure instead of silently recomputing on the main thread, which
-          // can freeze the page for long files
-          drawTracker.recordFailure(generation, error)
-          return []
-        }
-        console.warn('Worker calculation failed, falling back to main thread:', error)
-        // Fall through to main thread calculation
-      }
-    }
-
-    // Same noverlap resolution as the worker request
-    const mainThreadNoverlap =
-      settings.noverlap ?? deriveNoverlap(settings.fftSamples, null, audioBuffer.length, getWidth())
-
-    const channelData = getAnalysisChannels(audioBuffer, effectiveSplitChannels())
-
-    const params: FrequencyParams = {
-      fftSamples: settings.fftSamples,
-      fftSize: settings.fftSize,
-      windowFunc: settings.windowFunc,
-      alpha: settings.alpha,
-      noverlap: mainThreadNoverlap,
-      scale: settings.scale,
-      gainDB: settings.gainDB,
-      rangeDB: settings.rangeDB,
-      preEmphasis: settings.preEmphasis,
-      autoGain: settings.autoGain,
-      dynamicCompression: settings.dynamicCompression,
-      autoGainBufferBudgetBytes: autoGainBudgetBytes,
-      sampleRate: audioBuffer.sampleRate,
-    }
-    return computeFrequencies(channelData, params)
-  }
-
-  // ---- Windowed-rendering-only frequency computation (per time-range segment) ----
-  // Mirrors getFrequencies/calculateFrequenciesWithWorker above, but for an arbitrary
-  // [startTime, endTime) sub-range of `buffer` (a segment) instead of the whole buffer, and
-  // with noverlap derived from the segment's own pixel width rather than the full canvas
-  // width. No autoGain: windowed segments are computed lazily and independently, so there is
-  // no global maximum to scale against (see the autoGain option's own doc comment).
-
-  function getWindowedPixelsPerSecond(): number {
-    return computeWindowedPixelsPerSecond(ctx.wavesurfer?.options.minPxPerSec, buffer?.duration ?? null, getWidth())
-  }
-
-  // Where a segment's samples are read up to: a frame (fftSamples) past its end, where the audio
-  // has that much. Each FFT frame starts inside the segment but reads fftSamples samples on from
-  // there, so a slice that stops at the segment's end has no frames for its last fftSamples, and
-  // the frames it has are stretched across its whole width - each segment drawn a little early,
-  // more so the shorter it is or the further in the zoom. Read on, its frames reach its end, as
-  // full rendering's do (which stop a frame short only at the end of the audio).
-  function segmentReadEnd(audio: AudioBuffer, endSample: number): number {
-    return Math.min(audio.length, endSample + settings.fftSamples)
-  }
-
-  async function calculateFrequenciesWithWorkerRange(startTime: number, endTime: number): Promise<Uint8Array[][]> {
-    if (!buffer || !workerClient.worker) {
-      throw new Error('Worker not available')
-    }
-
-    const sampleRate = buffer.sampleRate
-    const startSample = Math.floor(startTime * sampleRate)
-    const endSample = Math.floor(endTime * sampleRate)
-    const segmentWidth = (endTime - startTime) * getWindowedPixelsPerSecond()
-    const requestNoverlap = deriveNoverlap(
-      settings.fftSamples,
-      settings.noverlap,
-      endSample - startSample,
-      segmentWidth,
-    )
-
-    // Slice each channel down to just this segment's samples (and the frame read past its end -
-    // see segmentReadEnd) BEFORE postMessage. postMessage's
-    // structured clone copies the whole ArrayBuffer backing a TypedArray view, not just the
-    // range the view exposes - so posting buffer.getChannelData(c) directly (a view over the
-    // ENTIRE decoded channel) would clone the whole file on every segment request, however
-    // small the segment. .slice() (not .subarray()) makes an actual copy with its own
-    // right-sized ArrayBuffer, so the structured clone only ever copies this segment's data.
-    // The worker still re-subarrays internally using options.startTime/endTime (same protocol
-    // as the full-buffer path in calculateFrequenciesWithWorker above) - startTime/endTime sent
-    // here are shifted to be relative to the slice (0..sliceDuration) rather than absolute
-    // offsets into the full buffer, since the slice no longer contains samples before
-    // startSample.
-    const readEnd = segmentReadEnd(buffer, endSample)
-    const audioData = getAnalysisChannels(buffer, effectiveSplitChannels(), startSample, readEnd, true)
-
-    // The slice is exactly (readEnd - startSample) samples long, but a plain
-    // `sliceLength / sampleRate` division doesn't reliably round-trip back through the worker's
-    // own `Math.floor(endTime * sampleRate)` - division then re-multiplication by the same
-    // sampleRate can land a hair under the true value (verified: sampleRate=8000, len=1015 ->
-    // endTime=0.126875 -> floor(0.126875*8000)=1014, dropping the slice's last sample), which
-    // happens for ~5% of realistic (length, sampleRate) pairs. Adding a half-sample epsilon
-    // before dividing pushes the float comfortably past the true boundary without ever reaching
-    // the next one, so the worker's floor reliably recovers the exact slice length (brute-force
-    // verified: 0 mismatches across 9 common sample rates x 5000 lengths).
-    const sliceLength = readEnd - startSample
-    return workerClient.post(audioData, {
-      startTime: 0,
-      endTime: (sliceLength + 0.5) / sampleRate,
-      sampleRate,
-      fftSamples: settings.fftSamples,
-      fftSize: settings.fftSize,
-      windowFunc: settings.windowFunc,
-      alpha: settings.alpha,
-      noverlap: requestNoverlap,
-      scale: settings.scale,
-      gainDB: settings.gainDB,
-      rangeDB: settings.rangeDB,
-      preEmphasis: settings.preEmphasis,
-      dynamicCompression: settings.dynamicCompression,
-      splitChannels: effectiveSplitChannels(),
-    })
-  }
-
-  async function calculateFrequenciesMainThreadRange(startTime: number, endTime: number): Promise<Uint8Array[][]> {
-    if (!buffer) return []
-
-    const sampleRate = buffer.sampleRate
-    const startSample = Math.floor(startTime * sampleRate)
-    const endSample = Math.floor(endTime * sampleRate)
-    const segmentWidth = (endTime - startTime) * getWindowedPixelsPerSecond()
-    const requestNoverlap = deriveNoverlap(
-      settings.fftSamples,
-      settings.noverlap,
-      endSample - startSample,
-      segmentWidth,
-    )
-
-    const readEnd = segmentReadEnd(buffer, endSample)
-    const channelData = getAnalysisChannels(buffer, effectiveSplitChannels(), startSample, readEnd)
-
-    const params: FrequencyParams = {
-      fftSamples: settings.fftSamples,
-      fftSize: settings.fftSize,
-      windowFunc: settings.windowFunc,
-      alpha: settings.alpha,
-      noverlap: requestNoverlap,
-      scale: settings.scale,
-      gainDB: settings.gainDB,
-      rangeDB: settings.rangeDB,
-      preEmphasis: settings.preEmphasis,
-      dynamicCompression: settings.dynamicCompression,
-      sampleRate,
-    }
-    return computeFrequencies(channelData, params)
-  }
-
-  async function calculateFrequenciesForRange(startTime: number, endTime: number): Promise<Uint8Array[][]> {
-    if (!buffer) return []
-
-    // A worker disposed after a runtime failure is re-created on the next computation
-    // (construction failures are latched as permanent) - same policy as full mode.
-    // ctx.scope.disposed guards against recreating a worker for a plugin that's already been
-    // destroyed: destroy()'s teardown (ctx.scope.add, above) runs workerClient.dispose() once and
-    // relies on that being the LAST worker this plugin ever owns - a worker built here after
-    // that teardown already ran would never be terminated (nothing re-registers a fresh
-    // teardown for it after the scope has already disposed), a permanent live-Worker leak.
-    if (
-      useWebWorker &&
-      !workerClient.worker &&
-      !workerClient.constructionFailed &&
-      !ctx.scope.disposed &&
-      typeof Worker !== 'undefined'
-    ) {
-      workerClient.initialize()
-    }
-    if (workerClient.worker) {
-      try {
-        return await calculateFrequenciesWithWorkerRange(startTime, endTime)
-      } catch (error) {
-        // A worker rejection reaching here after teardown (destroy() -> workerClient.dispose())
-        // must not touch a destroyed plugin's state - same guard as full mode's getFrequencies.
-        if (ctx.scope.disposed) return []
-
-        if (!settings.fallbackToMainThread) {
-          ctx.emit('error', error instanceof Error ? error : new Error(String(error)))
-          return []
-        }
-        console.warn('Worker calculation failed, falling back to main thread:', error)
-        // Fall through to main thread calculation
-      }
-    }
-
-    return calculateFrequenciesMainThreadRange(startTime, endTime)
-  }
+  const frequencyCalculator = createSpectrogramFrequencyCalculator({
+    useWebWorker,
+    workerClient,
+    getSettings: () => settings,
+    getSplitChannels: effectiveSplitChannels,
+    getBuffer: () => buffer,
+    onBufferStart: (audioBuffer) => {
+      frequencyMax = frequencyMax || audioBuffer.sampleRate / 2
+      buffer = audioBuffer
+    },
+    getWidth,
+    getMinPxPerSec: () => ctx.wavesurfer?.options.minPxPerSec,
+    getAutoGainBudgetBytes: () => autoGainBudgetBytes,
+    getGeneration: () => drawTracker.generation,
+    isDisposed: () => ctx.scope.disposed,
+    onFullWorkerFailure: (generation, error) => drawTracker.recordFailure(generation, error),
+    onRangeWorkerFailure: emitAsError,
+  })
 
   // The segment manager only exists in windowed mode; full mode never touches it. Timers go
   // through ctx.scope.timeout, so the progressive-load timer is torn down automatically (and
@@ -961,11 +686,12 @@ export function spectrogramSetup(
     ? new SegmentManager(
         {
           getWidth: () => getWidth(),
-          getPixelsPerSecond: () => getWindowedPixelsPerSecond(),
+          getPixelsPerSecond: () => frequencyCalculator.getWindowedPixelsPerSecond(),
           getBufferDuration: () => buffer?.duration ?? null,
           getScrollLeft: () => getWindowedScrollLeft(ctx.wavesurfer?.getWrapper() ?? null),
           getViewportWidth: () => getWindowedViewportWidth(ctx.wavesurfer?.getWrapper() ?? null),
-          computeSegmentFrequencies: (segStart, segEnd) => calculateFrequenciesForRange(segStart, segEnd),
+          computeSegmentFrequencies: (segStart, segEnd) =>
+            frequencyCalculator.calculateFrequenciesForRange(segStart, segEnd),
           renderSegment: (segment) =>
             renderFrequencySegment(segment, {
               height: settings.height,
@@ -1009,7 +735,7 @@ export function spectrogramSetup(
   let lastWindowedPxPerSec = 0
   function handleWindowedRedraw(): void {
     const oldPxPerSec = lastWindowedPxPerSec
-    const newPxPerSec = getWindowedPixelsPerSecond()
+    const newPxPerSec = frequencyCalculator.getWindowedPixelsPerSecond()
     lastWindowedPxPerSec = newPxPerSec
 
     // Only update canvas positions if zoom changed, keep frequency data!
@@ -1113,7 +839,7 @@ export function spectrogramSetup(
       // already nulled cachedBuffer/cachedFrequencies, silently repopulating them with a
       // stale AudioBuffer reference post-teardown.
       const generation = drawTracker.generation
-      const frequencies = await getFrequencies(decodedData)
+      const frequencies = await frequencyCalculator.getFrequencies(decodedData)
       if (ctx.scope.disposed) return null
       // Computed for options a newer analysis has replaced: never cache it
       if (generation !== drawTracker.generation) return frequencies
@@ -1805,15 +1531,15 @@ export function spectrogramSetup(
     set autoGainBudgetBytes(value: number) {
       autoGainBudgetBytes = value
     },
-    getFrequencies,
-    calculateFrequenciesWithWorker,
+    getFrequencies: frequencyCalculator.getFrequencies,
+    calculateFrequenciesWithWorker: frequencyCalculator.calculateFrequenciesWithWorker,
     drawSpectrogram,
     windowed: isWindowed
       ? {
           segmentManager: segmentManager as SegmentManager,
-          calculateFrequencies: calculateFrequenciesForRange,
-          calculateFrequenciesMainThread: calculateFrequenciesMainThreadRange,
-          calculateFrequenciesWithWorker: calculateFrequenciesWithWorkerRange,
+          calculateFrequencies: frequencyCalculator.calculateFrequenciesForRange,
+          calculateFrequenciesMainThread: frequencyCalculator.calculateFrequenciesMainThreadRange,
+          calculateFrequenciesWithWorker: frequencyCalculator.calculateFrequenciesWithWorkerRange,
         }
       : undefined,
   }
