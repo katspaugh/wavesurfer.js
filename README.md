@@ -8,6 +8,13 @@
 
 ---
 ### Gold Sponsor 💖 [Closed Caption Creator](https://www.closedcaptioncreator.com) – Professional Subtitle Editor
+
+Supported by [Neon](https://neon.com) through the Neon Open Source Program.
+
+<a href="https://neon.com">
+  <img src="https://raw.githubusercontent.com/katspaugh/wavesurfer.js/main/assets/neon-logo.svg" alt="Neon" width="160" />
+</a>
+
 ---
 
 # Table of contents
