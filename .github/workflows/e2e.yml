@@ -16,7 +16,7 @@ jobs:
       - uses: browser-actions/setup-chrome@v1
         id: chrome
         with:
-          chrome-version: '1753130' # Chromium 157
+          chrome-version: '157.0.8103.78'
 
       - name: Install Cypress
         run: |
