@@ -44,6 +44,28 @@ describe('RegionsPlugin', () => {
     jest.clearAllMocks()
   })
 
+  test.each(['clear', 'destroy'] as const)('removes pending regions on %s before ready', (action) => {
+    const wavesurfer = createWaveSurfer(0)
+    const plugin = RegionsPlugin.create()
+    plugin._init({ ...wavesurfer, once: wavesurfer.on } as any)
+    const created = jest.fn()
+    plugin.on('region-created', created)
+    const region = plugin.addRegion({ start: 1, end: 2 })
+    const removed = jest.fn()
+    region.on('remove', removed)
+    expect(plugin.getRegions()).toEqual([])
+
+    if (action === 'clear') plugin.clearRegions()
+    else plugin.destroy()
+    expect(removed).toHaveBeenCalledTimes(1)
+    expect(region.element).toBeNull()
+
+    wavesurfer.getDuration.mockReturnValue(10)
+    wavesurfer.emit('ready', 10)
+    expect(created).not.toHaveBeenCalled()
+    expect(plugin.getRegions()).toEqual([])
+  })
+
   test.each([
     { handle: 'left', start: 2.1, end: 6 },
     { handle: 'right', start: 2, end: 6.1 },

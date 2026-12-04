@@ -880,6 +880,7 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
     // setup-closure state — replaces the pre-port instance fields `regions` and
     // the onInit()-local `activeRegions`.
     let regions: Region[] = []
+    const pendingRegions = new Set<Region>()
     let activeRegions: Region[] = []
 
     const regionsContainer = createElement('div', {
@@ -1216,22 +1217,23 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
       const numberOfChannels = ctx.wavesurfer.getDecodedData()?.numberOfChannels
       const regionScope = ctx.scope.child()
       const region = new SingleRegion(options, duration, regionScope, numberOfChannels, ctx.wavesurfer)
-      ctx.emit('region-initialized', region)
-
       if (!duration) {
-        // Registered on regionScope instead of a plugin-level subscriptions
-        // array: if the region is removed before wavesurfer becomes ready,
-        // regionScope.dispose() (via region.remove()) cancels this pending
-        // listener along with everything else — no manual splice needed.
+        // Pending regions stay out of getRegions() until ready, but clearRegions()
+        // and destroy() must still remove them and cancel their ready listeners.
+        pendingRegions.add(region)
+        const unsubscribeRemove = region.once('remove', () => pendingRegions.delete(region))
         regionScope.add(
           ctx.wavesurfer.once('ready', (readyDuration) => {
+            pendingRegions.delete(region)
+            unsubscribeRemove()
             region._setTotalDuration(readyDuration)
             saveRegion(region, regionScope)
           }),
         )
-      } else {
-        saveRegion(region, regionScope)
       }
+
+      ctx.emit('region-initialized', region)
+      if (duration) saveRegion(region, regionScope)
 
       return region
     }
@@ -1364,9 +1366,8 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
 
     /** Remove all regions */
     function clearRegions() {
-      const regionsToRemove = regions.slice()
+      const regionsToRemove = [...regions, ...pendingRegions]
       regionsToRemove.forEach((region) => region.remove())
-      regions = []
     }
 
     // Equivalent of the pre-port destroy() override's `this.clearRegions()`

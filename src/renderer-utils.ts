@@ -45,7 +45,9 @@ export function resolveBarDimensions(
   pixelRatio: number,
 ): { barWidth: number; barGap: number } {
   const barWidth = options.barWidth ? options.barWidth * pixelRatio : 1
-  const barGap = options.barGap ? options.barGap * pixelRatio : options.barWidth ? barWidth / 2 : 0
+  // An explicit `barGap: 0` means adjacent bars; only fall back to the
+  // half-bar default when the option is left unset.
+  const barGap = options.barGap != null ? options.barGap * pixelRatio : options.barWidth ? barWidth / 2 : 0
   return { barWidth, barGap }
 }
 

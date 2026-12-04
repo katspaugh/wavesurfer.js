@@ -123,12 +123,17 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
     return Math.min(newZoom, opts.maxZoom!)
   }
 
+  const getZoomDuration = () => {
+    const duration = ctx.wavesurfer.getDuration()
+    return duration > 0 && Number.isFinite(duration) && ctx.wavesurfer.getDecodedData() ? duration : 0
+  }
+
   const onWheel = (e: WheelEvent) => {
     if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) {
       return
     }
 
-    const duration = ctx.wavesurfer.getDuration()
+    const duration = getZoomDuration()
     // Nothing to zoom before the audio is decoded — bail out WITHOUT
     // preventDefault so the page can still scroll.
     if (!duration) {
@@ -187,6 +192,11 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   const onTouchStart = (e: TouchEvent) => {
     // Check if two fingers are used
     if (e.touches.length === 2) {
+      const duration = getZoomDuration()
+      if (!duration) {
+        isPinching = false
+        return
+      }
       e.preventDefault()
       isPinching = true
 
@@ -194,7 +204,6 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
       initialPinchDistance = getTouchDistance(e)
 
       // Store initial zoom level
-      const duration = ctx.wavesurfer.getDuration()
       initialZoom =
         ctx.wavesurfer.options.minPxPerSec === 0
           ? ctx.wavesurfer.getWrapper().scrollWidth / duration
@@ -212,6 +221,11 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
     if (!isPinching || e.touches.length !== 2) {
       return
     }
+    const duration = getZoomDuration()
+    if (!duration) {
+      isPinching = false
+      return
+    }
     e.preventDefault()
 
     // Calculate new zoom level
@@ -223,7 +237,6 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
     newMinPxPerSec = Math.min(newMinPxPerSec, opts.maxZoom!)
 
     // Calculate minimum zoom (fit to width)
-    const duration = ctx.wavesurfer.getDuration()
     const width = container.clientWidth
     const minZoom = width / duration
     if (newMinPxPerSec < minZoom) {

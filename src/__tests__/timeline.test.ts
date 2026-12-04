@@ -42,6 +42,14 @@ describe('TimelinePlugin', () => {
     jest.clearAllMocks()
   })
 
+  test.each([0, -1, NaN, Infinity])('rejects timeInterval %p before mounting', (timeInterval) => {
+    const wavesurfer = createWaveSurfer(0)
+    const plugin = TimelinePlugin.create({ timeInterval })
+
+    expect(() => plugin._init(wavesurfer as any)).toThrow(RangeError)
+    expect(wavesurfer.getWrapper().childElementCount).toBe(0)
+  })
+
   test('default labels carry rounded seconds into the next minute', () => {
     // With a 0.1s interval the notch times drift (e.g. 119.99999999999801), which used to
     // round to "1:60" instead of "2:00"
@@ -62,6 +70,19 @@ describe('TimelinePlugin', () => {
     expect(labels).toContain('2:00')
     expect(labels).toContain('3:00')
     expect(labels.filter((label) => label?.endsWith(':60'))).toEqual([])
+  })
+
+  test('default labels switch to minutes at exactly one minute', () => {
+    const wavesurfer = createWaveSurfer(130, 1300)
+    const plugin = TimelinePlugin.create({ duration: 130 })
+
+    plugin._init(wavesurfer as any)
+
+    const labels = Array.from(
+      wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part^="timeline-notch"]'),
+      (notch) => notch.textContent,
+    ).filter(Boolean)
+    expect(labels).toEqual(['0', '10', '20', '30', '40', '50', '1:00', '1:10', '1:20', '1:30', '1:40', '1:50', '2:00'])
   })
 
   test('preserves high precision offsets for notch positions', () => {

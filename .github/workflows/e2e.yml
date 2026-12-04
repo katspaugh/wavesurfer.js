@@ -12,7 +12,11 @@ jobs:
 
       - uses: ./.github/workflows/yarn
 
+      # Cypress 13 fails between specs on Chrome 158 (cypress-io/cypress#35195).
       - uses: browser-actions/setup-chrome@v1
+        id: chrome
+        with:
+          chrome-version: '157.0.8103.78'
 
       - name: Install Cypress
         run: |
@@ -23,7 +27,7 @@ jobs:
       - uses: cypress-io/github-action@v4
         with:
           spec: cypress/e2e/*.cy.js
-          browser: chrome
+          browser: ${{ steps.chrome.outputs.chrome-path }}
           record: false
 
       - uses: actions/upload-artifact@v4

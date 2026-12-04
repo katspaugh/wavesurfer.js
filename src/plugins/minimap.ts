@@ -255,6 +255,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
       miniScope.add(
         miniWavesurfer.on('ready', () => {
+          updateOverlay()
           syncMinimapPosition(ctx.wavesurfer.getCurrentTime() || 0)
           ctx.emit('ready')
         }),

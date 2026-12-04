@@ -537,6 +537,17 @@ describe('MinimapPlugin', () => {
     const getOverlay = () =>
       (createMock.mock.calls[0][0].container as HTMLElement).querySelector('[part="minimap-overlay"]') as HTMLElement
 
+    test('sets the overlay from the current host viewport before emitting ready', async () => {
+      const { plugin, miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      mainWaveSurfer.__setScroll(100)
+      const onReady = jest.fn(() => [getOverlay().style.left, getOverlay().style.width])
+      plugin.on('ready', onReady)
+
+      miniWaveSurfer.emit('ready')
+
+      expect(onReady).toHaveReturnedWith(['20%', '40%'])
+    })
+
     test('does not move the overlay while the main waveform has no duration', async () => {
       const { mainWaveSurfer } = await createInitializedMinimap()
       mainWaveSurfer.getDuration.mockReturnValue(0)
