@@ -21,7 +21,7 @@ export type TimelinePluginOptions = {
   insertPosition?: InsertPosition
   /** The duration of the timeline in seconds, defaults to wavesurfer's duration */
   duration?: number
-  /** Interval between ticks in seconds */
+  /** Interval between ticks in seconds. Must be finite and greater than zero. */
   timeInterval?: number
   /** Interval between numeric labels in seconds */
   primaryLabelInterval?: number
@@ -147,6 +147,10 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
   'TimelinePlugin',
   (ctx, options) => {
     const opts: TimelinePluginOptions & typeof defaultOptions = Object.assign({}, defaultOptions, options)
+
+    if (opts.timeInterval != null && (!Number.isFinite(opts.timeInterval) || opts.timeInterval <= 0)) {
+      throw new RangeError('Timeline timeInterval must be finite and greater than zero')
+    }
 
     const timelineWrapper = createElement('div', { part: 'timeline-wrapper', style: { pointerEvents: 'none' } })
     // How far above the waveform a top timeline sits (px): its own height plus that of the top

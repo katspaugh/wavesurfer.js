@@ -42,6 +42,14 @@ describe('TimelinePlugin', () => {
     jest.clearAllMocks()
   })
 
+  test.each([0, -1, NaN, Infinity])('rejects timeInterval %p before mounting', (timeInterval) => {
+    const wavesurfer = createWaveSurfer(0)
+    const plugin = TimelinePlugin.create({ timeInterval })
+
+    expect(() => plugin._init(wavesurfer as any)).toThrow(RangeError)
+    expect(wavesurfer.getWrapper().childElementCount).toBe(0)
+  })
+
   test('default labels carry rounded seconds into the next minute', () => {
     // With a 0.1s interval the notch times drift (e.g. 119.99999999999801), which used to
     // round to "1:60" instead of "2:00"

@@ -12,6 +12,7 @@ const createWaveSurfer = (container: HTMLElement, wrapper: HTMLElement, duration
     wavesurfer: {
       ...createEmitter(),
       options: { minPxPerSec: 50 },
+      getDecodedData: jest.fn<Partial<AudioBuffer> | null, []>(() => ({})),
       getDuration: jest.fn(() => duration.value),
       getScroll: jest.fn(() => 0),
       getState: jest.fn(() => ({ zoom, duration })),
@@ -355,6 +356,38 @@ describe('ZoomPlugin', () => {
       ZoomPlugin.create()._init(wavesurfer as any)
       return { container, wrapper, wavesurfer }
     }
+
+    test.each([0, 10])('leaves pinch gestures to the browser before decode with duration %s', (duration) => {
+      const { container, wavesurfer } = setup()
+      wavesurfer.getDuration.mockReturnValue(duration)
+      wavesurfer.getDecodedData.mockReturnValue(null)
+      const points: Array<[number, number]> = [
+        [10, 0],
+        [60, 0],
+      ]
+      const start = createTouchEvent('touchstart', points)
+      const move = createTouchEvent('touchmove', points)
+      container.dispatchEvent(start)
+      container.dispatchEvent(move)
+      expect(start.defaultPrevented).toBe(false)
+      expect(move.defaultPrevented).toBe(false)
+      expect(wavesurfer.zoom).not.toHaveBeenCalled()
+    })
+
+    test('cancels a pinch when audio changes during the gesture', () => {
+      const { container, wavesurfer } = setup()
+      const points: Array<[number, number]> = [
+        [10, 0],
+        [60, 0],
+      ]
+      container.dispatchEvent(createTouchEvent('touchstart', points))
+      wavesurfer.getDecodedData.mockReturnValueOnce(null)
+      const move = createTouchEvent('touchmove', points)
+      container.dispatchEvent(move)
+      container.dispatchEvent(createTouchEvent('touchmove', points))
+      expect(move.defaultPrevented).toBe(false)
+      expect(wavesurfer.zoom).not.toHaveBeenCalled()
+    })
 
     test('zooms proportionally to the finger distance, anchored at the pinch center', () => {
       const { container, wavesurfer } = setup()

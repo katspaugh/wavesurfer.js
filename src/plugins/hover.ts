@@ -103,7 +103,6 @@ const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>(
 
   let lastPointerPosition: { clientX: number; clientY: number } | null = null
   let isPointerOverWaveform = false
-  let transitionEndCleanup: (() => void) | null = null
 
   // Create event streams for pointer events
   const pointerMove = fromEvent(container, 'pointermove')
@@ -159,28 +158,13 @@ const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>(
       wrapper.style.opacity = '0'
       isPointerOverWaveform = false
       lastPointerPosition = null
-
-      // Remove any previously attached transitionend listener before attaching a
-      // new one, so listeners don't accumulate if the transition never fires
-      // (e.g. element hidden or opacity already 0).
-      if (transitionEndCleanup) {
-        transitionEndCleanup()
-        transitionEndCleanup = null
-      }
-
-      // Reset transform after the opacity fade so the line doesn't jump to position 0
-      // while still visible. Also resets the scrollable overflow area of the scroll
-      // container to prevent improper scrollLeft clamping on zoom changes.
-      const onTransitionEnd = () => {
-        transitionEndCleanup = null
-        if (!isPointerOverWaveform) {
-          wrapper.style.transform = ''
-        }
-      }
-      // scope.listen also removes the listener when the plugin is destroyed
-      transitionEndCleanup = ctx.scope.listen(wrapper, 'transitionend', onTransitionEnd, { once: true })
     }, [pointerLeave]),
   )
+
+  // Reset the hidden line's scrollable overflow after its fade completes.
+  ctx.scope.listen(wrapper, 'transitionend', (event) => {
+    if (event.target === wrapper && !isPointerOverWaveform) wrapper.style.transform = ''
+  })
 
   // When zoom or scroll happens, re-run the pointer move logic with the last known mouse position
   const onUpdate = () => {

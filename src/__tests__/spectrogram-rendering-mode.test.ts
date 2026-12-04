@@ -281,6 +281,51 @@ async function flushMicrotasks(rounds = 10): Promise<void> {
   }
 }
 
+describe('full mode canvas pagination', () => {
+  it('renders viewport pages, evicts old pages and preserves the partial final page', () => {
+    jest.useFakeTimers()
+    const getContext = jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    const getScroll = jest.fn(() => 0)
+    const ws = createEmitterWaveSurfer({ getWidth: () => 20, getScroll })
+    const wrapper = ws.getWrapper()
+    Object.defineProperty(wrapper, 'offsetWidth', { value: 3010 })
+    Object.defineProperty(wrapper, 'clientWidth', { value: 3010 })
+    const plugin = SpectrogramPlugin.create({ maxCanvasWidth: 100 })
+    try {
+      plugin._init(ws as any)
+      const internals = plugin.__spectrogramInternalsForTests()
+      internals.drawSpectrogram([[new Uint8Array([0, 1])]])
+      const offsets = () => internals.canvases.map((canvas) => canvas.style.left)
+      expect(offsets()).toEqual(['0px'])
+
+      const scrollTo = (left: number) => {
+        getScroll.mockReturnValue(left)
+        ws.emit('scroll')
+        jest.advanceTimersByTime(20)
+      }
+      for (let left = 110; left <= 1010; left += 100) scrollTo(left)
+      expect(offsets()).toEqual(['1000px'])
+
+      scrollTo(2990)
+      expect(offsets()).toEqual(['1000px', '2900px', '3000px'])
+      expect(internals.canvases.at(-1)?.style.width).toBe('10px')
+
+      scrollTo(0)
+      expect(offsets()).toContain('0px')
+
+      // An empty redraw also cancels a queued scroll from the previous data.
+      ws.emit('scroll')
+      internals.drawSpectrogram([])
+      jest.advanceTimersByTime(20)
+      expect(internals.canvases).toHaveLength(0)
+    } finally {
+      plugin.destroy()
+      getContext.mockRestore()
+      jest.useRealTimers()
+    }
+  })
+})
+
 describe('full mode invalidates cached render state when the decoded buffer changes', () => {
   // These tests drive drawSpectrogram over real canvases; jsdom's own getContext throws a noisy
   // "not implemented" virtual-console error before returning null, so stub it to return null

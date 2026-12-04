@@ -112,4 +112,23 @@ describe('HoverPlugin', () => {
     const removed = removeSpy.mock.calls.filter(([type]) => type === 'transitionend').length
     expect(added - removed).toBeLessThanOrEqual(1)
   })
+
+  test('tears down a single transition listener after repeated completed fades', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createWaveSurfer(container, 10)
+    const plugin = HoverPlugin.create()
+    plugin._init(wavesurfer as any)
+    const hover = container.querySelector<HTMLElement>('[part="hover"]')!
+
+    for (let i = 0; i < 5; i++) {
+      container.dispatchEvent(new MouseEvent('pointermove', { clientX: 50 }))
+      container.dispatchEvent(new MouseEvent('pointerleave'))
+      hover.dispatchEvent(new Event('transitionend'))
+      expect(hover.style.transform).toBe('')
+    }
+
+    const remove = jest.spyOn(hover, 'removeEventListener')
+    plugin.destroy()
+    expect(remove.mock.calls.filter(([type]) => type === 'transitionend')).toHaveLength(1)
+  })
 })

@@ -551,6 +551,49 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
     plugin.destroy()
   })
 
+  it('keeps the newest microphone when an older permission request resolves last', async () => {
+    let grantOlder!: (stream: MediaStream) => void
+    const olderTracks = [new MockMediaStreamTrack(), new MockMediaStreamTrack()]
+    const latestTrack = new MockMediaStreamTrack()
+    const latestStream = createFakeMicStream([latestTrack])
+    ;(navigator.mediaDevices.getUserMedia as jest.Mock)
+      .mockReturnValueOnce(new Promise<MediaStream>((resolve) => (grantOlder = resolve)))
+      .mockResolvedValueOnce(latestStream)
+
+    const plugin = RecordPlugin.create()
+    const older = plugin.startMic()
+    await expect(plugin.startMic()).resolves.toBe(latestStream)
+    grantOlder(createFakeMicStream(olderTracks))
+    await expect(older).rejects.toMatchObject({ name: 'AbortError' })
+    olderTracks.forEach((track) => expect(track.stop).toHaveBeenCalledTimes(1))
+    expect(latestTrack.stop).not.toHaveBeenCalled()
+    plugin.stopMic()
+    expect(latestTrack.stop).toHaveBeenCalledTimes(1)
+    plugin.destroy()
+  })
+
+  it('releases a microphone granted after stopMic', async () => {
+    const track = new MockMediaStreamTrack()
+    ;(navigator.mediaDevices.getUserMedia as jest.Mock).mockResolvedValueOnce(createFakeMicStream([track]))
+    const plugin = RecordPlugin.create()
+    const pending = plugin.startMic()
+    plugin.stopMic()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(track.stop).toHaveBeenCalledTimes(1)
+    expect(plugin.__recordInternalsForTests().stream).toBeNull()
+    plugin.destroy()
+  })
+
+  it('cancels a recording when the granted stream is stopped before recording starts', async () => {
+    const plugin = RecordPlugin.create()
+    const pending = plugin.startRecording()
+    await Promise.resolve()
+    plugin.stopMic()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(plugin.isActive()).toBe(false)
+    plugin.destroy()
+  })
+
   it('stops the granted tracks when destroy + re-init happens during a pending getUserMedia', async () => {
     let grantStream!: (stream: MediaStream) => void
     ;(navigator.mediaDevices.getUserMedia as jest.Mock).mockImplementation(
