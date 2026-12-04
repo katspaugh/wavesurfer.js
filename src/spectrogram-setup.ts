@@ -341,7 +341,6 @@ type TestInternals = {
   readonly cachedBuffer: AudioBuffer | null
   readonly canvasContainer: HTMLElement
   readonly canvases: HTMLCanvasElement[]
-  readonly drawnCanvases: Record<number, boolean>
   readonly maxCanvasWidth: number
   autoGainBudgetBytes: number
   getFrequencies: (buffer: AudioBuffer) => Promise<Uint8Array[][]>
@@ -575,8 +574,7 @@ export function spectrogramSetup(
   let lastZoomLevel = 0
   const renderThrottleMs = 50 // Reduced frequency for better performance
   const zoomThreshold = 0.05 // More sensitive zoom detection
-  let drawnCanvases: Record<number, boolean> = {}
-  let canvases: HTMLCanvasElement[] = []
+  const canvasPages = new Map<number, HTMLCanvasElement>()
   let scrollUnsubscribe: (() => void) | null = null
 
   // ---- setOptions() state ----
@@ -670,16 +668,10 @@ export function spectrogramSetup(
   }
 
   function clearCanvases(): void {
-    canvases.forEach((canvas) => canvas.remove())
-    canvases = []
-    drawnCanvases = {}
-  }
-
-  function clearExcessCanvases(): void {
-    // Clear canvases to avoid too many DOM nodes
-    if (Object.keys(drawnCanvases).length > MAX_NODES) {
-      clearCanvases()
-    }
+    scrollUnsubscribe?.()
+    scrollUnsubscribe = null
+    canvasPages.forEach((canvas) => canvas.remove())
+    canvasPages.clear()
   }
 
   // Tolerant of a missing wavesurfer/wrapper (`?.` + `|| 0`, not a direct dereference): windowed
@@ -690,10 +682,6 @@ export function spectrogramSetup(
   // plugin's own `this.wavesurfer?.getWrapper()?.offsetWidth || 0`.
   function getWidth(): number {
     return ctx.wavesurfer?.getWrapper()?.offsetWidth || 0
-  }
-
-  function getWrapperWidth(): number {
-    return ctx.wavesurfer?.getWrapper()?.clientWidth || 0
   }
 
   // Single source of truth for "should this render split its channels into separate rows":
@@ -1554,9 +1542,7 @@ export function spectrogramSetup(
     // Function to draw a single canvas
     const drawCanvas = (canvasIndex: number) => {
       if (canvasIndex < 0 || canvasIndex >= numCanvases) return
-      if (drawnCanvases[canvasIndex]) return
-
-      drawnCanvases[canvasIndex] = true
+      if (canvasPages.has(canvasIndex)) return
 
       const offset = canvasIndex * perCanvasWidth
       const canvasWidth = Math.min(perCanvasWidth, totalWidth - offset)
@@ -1564,7 +1550,7 @@ export function spectrogramSetup(
       if (canvasWidth <= 0) return
 
       const canvas = createSingleCanvas(canvasWidth, totalHeight, offset)
-      canvases.push(canvas)
+      canvasPages.set(canvasIndex, canvas)
       const canvasCtx = canvas.getContext('2d')
 
       if (!canvasCtx) return
@@ -1592,64 +1578,39 @@ export function spectrogramSetup(
       }
     }
 
-    // Store rendering parameters for lazy loading
-    const isScrollable = totalWidth > getWrapperWidth()
-
-    // Clear previous scroll listener
-    scrollUnsubscribe?.()
-    scrollUnsubscribe = null
-
-    if (!isScrollable || numCanvases <= 3) {
-      // Draw all canvases if not scrollable or few canvases
-      for (let i = 0; i < numCanvases; i++) {
-        drawCanvas(i)
-      }
+    const wavesurfer = ctx.wavesurfer
+    if (numCanvases <= 3 || totalWidth <= wavesurfer.getWidth()) {
+      for (let i = 0; i < numCanvases; i++) drawCanvas(i)
     } else {
-      // Implement lazy rendering with scroll listener
       const renderVisibleCanvases = () => {
-        const wsWrapper = ctx.wavesurfer?.getWrapper()
-        if (!wsWrapper) return
+        const scrollLeft = wavesurfer.getScroll()
+        const viewportWidth = wavesurfer.getWidth()
+        const buffer = viewportWidth / 2
+        const first = Math.max(0, Math.floor((scrollLeft - buffer) / perCanvasWidth))
+        const last = Math.min(numCanvases - 1, Math.ceil((scrollLeft + viewportWidth + buffer) / perCanvasWidth) - 1)
 
-        const scrollLeft = wsWrapper.scrollLeft || 0
-        const containerWidth = wsWrapper.clientWidth || 0
-
-        // Calculate visible range with some buffer
-        const bufferRatio = 0.5 // Render 50% extra on each side
-        const visibleStart = Math.max(0, scrollLeft - containerWidth * bufferRatio)
-        const visibleEnd = Math.min(totalWidth, scrollLeft + containerWidth * (1 + bufferRatio))
-
-        const startCanvasIndex = Math.floor((visibleStart / totalWidth) * numCanvases)
-        const endCanvasIndex = Math.min(Math.ceil((visibleEnd / totalWidth) * numCanvases), numCanvases - 1)
-
-        // Clear excess canvases if we have too many
-        if (Object.keys(drawnCanvases).length > MAX_NODES) {
-          clearExcessCanvases()
-        }
-
-        // Draw visible canvases
-        for (let i = startCanvasIndex; i <= endCanvasIndex; i++) {
-          drawCanvas(i)
+        for (let i = first; i <= last; i++) drawCanvas(i)
+        if (canvasPages.size > MAX_NODES) {
+          for (const [index, canvas] of canvasPages) {
+            if (index >= first && index <= last) continue
+            canvas.remove()
+            canvasPages.delete(index)
+          }
         }
       }
 
-      // Initial render of visible canvases
       renderVisibleCanvases()
-
-      // Set up scroll listener for lazy loading
-      let cancelScrollTimeout: (() => void) | null = null
-      const onScroll = () => {
-        cancelScrollTimeout?.()
-        cancelScrollTimeout = ctx.scope.timeout(renderVisibleCanvases, 16) // 60fps
-      }
-
-      const wsWrapper = ctx.wavesurfer?.getWrapper()
-      if (wsWrapper) {
-        const removeScrollListener = ctx.scope.listen(wsWrapper, 'scroll', onScroll, { passive: true })
-        scrollUnsubscribe = () => {
-          removeScrollListener()
-          cancelScrollTimeout?.()
-          cancelScrollTimeout = null
-        }
+      let cancelFrame: (() => void) | undefined
+      const unsubscribe = wavesurfer.on('scroll', () => {
+        if (cancelFrame) return
+        cancelFrame = ctx.scope.raf(() => {
+          cancelFrame = undefined
+          renderVisibleCanvases()
+        })
+      })
+      scrollUnsubscribe = () => {
+        unsubscribe()
+        cancelFrame?.()
       }
     }
 
@@ -1799,15 +1760,10 @@ export function spectrogramSetup(
     cachedBuffer = null
     buffer = null
 
-    // Clean up scroll listener
-    scrollUnsubscribe?.()
-    scrollUnsubscribe = null
-
     clearCanvases()
 
     // Windowed rendering: stop any pending progressive-load timer and drop every segment's
-    // canvas from the DOM (clearCanvases() above only knows about full mode's own `canvases`
-    // array, not the segment manager's per-segment canvases).
+    // canvas from the DOM (clearCanvases() above only owns full-mode canvas pages).
     segmentManager?.dispose()
     segmentManager?.clearAllSegments()
   })
@@ -1838,10 +1794,7 @@ export function spectrogramSetup(
       return canvasContainer
     },
     get canvases() {
-      return canvases
-    },
-    get drawnCanvases() {
-      return drawnCanvases
+      return Array.from(canvasPages.values())
     },
     get maxCanvasWidth() {
       return maxCanvasWidth

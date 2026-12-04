@@ -72,7 +72,7 @@ type TestInternals = {
 type RecordPluginApi = {
   /** Render a real-time waveform of a microphone stream. Called by startMic(). */
   renderMicStream(stream: MediaStream): MicStream
-  /** Request access to the microphone and start monitoring incoming audio */
+  /** Request microphone access. A pending grant superseded by startMic() or stopMic() rejects with AbortError. */
   startMic(options?: RecordPluginDeviceOptions): Promise<MediaStream>
   /** Stop monitoring incoming audio */
   stopMic(): void
@@ -147,6 +147,7 @@ function setupRecord(
   const liveWavesurfer = (): WaveSurfer | undefined => (ctx.scope.disposed ? undefined : ctx.wavesurfer)
 
   let stream: MediaStream | null = null
+  let micRequestId = 0
   let mediaRecorder: MediaRecorder | null = null
   let dataWindow: Float32Array | null = null
   let isWaveformPaused = false
@@ -402,6 +403,7 @@ function setupRecord(
     if (micStream) {
       stopMic()
     }
+    const requestId = ++micRequestId
 
     let newStream: MediaStream
     try {
@@ -416,9 +418,10 @@ function setupRecord(
     // the permission prompt was up. Without this guard the stream (and the
     // AudioContext + render interval renderMicStream would attach) would leak
     // -- the tab's recording indicator stays on with no way to stop it.
-    if (ctx.scope.disposed) {
+    if (ctx.scope.disposed || requestId !== micRequestId) {
       newStream.getTracks().forEach((track) => track.stop())
-      throw new Error('The plugin was destroyed while requesting the microphone')
+      if (ctx.scope.disposed) throw new Error('The plugin was destroyed while requesting the microphone')
+      throw new DOMException('The microphone request was cancelled', 'AbortError')
     }
 
     const newMicStream = renderMicStream(newStream)
@@ -460,6 +463,7 @@ function setupRecord(
   }
 
   const stopMic = () => {
+    micRequestId++
     micStream?.onDestroy()
     unsubscribeRecordEnd?.()
     micStream = null
@@ -485,6 +489,7 @@ function setupRecord(
 
   const startRecording = async (deviceOptions?: RecordPluginDeviceOptions) => {
     const recordStream = stream || (await startMic(deviceOptions))
+    if (stream !== recordStream) throw new DOMException('The microphone was stopped before recording', 'AbortError')
     dataWindow = null
 
     // Restarting: neutralize the previous recorder before stopping it.

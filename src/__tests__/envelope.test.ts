@@ -184,6 +184,27 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.destroy()
   })
 
+  it('preserves the points and their handles when setPoints receives the live array', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg)
+
+    const first = { time: 2, volume: 0.2 }
+    const second = { time: 6, volume: 0.8 }
+    plugin.setPoints([first, second])
+    plugin.setPoints(plugin.getPoints())
+
+    expect(plugin.getPoints()).toEqual([first, second])
+    expect(svg.querySelectorAll('ellipse')).toHaveLength(2)
+    plugin.removePoint(first)
+    expect(plugin.getPoints()).toEqual([second])
+    expect(svg.querySelectorAll('ellipse')).toHaveLength(1)
+    plugin.destroy()
+  })
+
   it('converts line dragging from screen pixels to SVG coordinates after zoom', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create({ points: [], dragLine: true })

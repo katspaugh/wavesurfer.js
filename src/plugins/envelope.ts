@@ -495,8 +495,10 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
     }
 
     function setPoints(newPoints: EnvelopePoint[]) {
+      // getPoints() returns the live array, which removePoint mutates.
+      const replacement = newPoints.slice()
       points.slice().forEach((point) => removePoint(point))
-      newPoints.forEach((point) => addPoint(point))
+      replacement.forEach((point) => addPoint(point))
     }
 
     function getCurrentVolume(): number {

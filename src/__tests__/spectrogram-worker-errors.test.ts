@@ -462,10 +462,10 @@ describe('failure-state hygiene (stale cache and construction latch)', () => {
   it('clears previously drawn canvases when asked to draw an empty result', () => {
     const plugin: any = Spectrogram.create({ useWebWorker: true, noverlap: 256 })
     plugin._init(createFakeWaveSurfer())
-    const canvas = document.createElement('canvas')
-    plugin.__spectrogramInternalsForTests().canvasContainer.appendChild(canvas)
-    plugin.__spectrogramInternalsForTests().canvases.push(canvas)
-    plugin.__spectrogramInternalsForTests().drawnCanvases[0] = true
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    plugin.__spectrogramInternalsForTests().drawSpectrogram([[new Uint8Array([0, 1])]])
+    const [canvas] = plugin.__spectrogramInternalsForTests().canvases
+    expect(canvas).toBeInstanceOf(HTMLCanvasElement)
 
     plugin.__spectrogramInternalsForTests().drawSpectrogram([])
 
@@ -567,9 +567,10 @@ describe('drawSpectrogram zero-frame channels', () => {
       getWrapper: () => ({ offsetWidth: 600, clientWidth: 600, scrollWidth: 600 }),
       options: {},
     }
-    const canvas = document.createElement('canvas')
-    plugin.__spectrogramInternalsForTests().canvasContainer.appendChild(canvas)
-    plugin.__spectrogramInternalsForTests().canvases.push(canvas)
+    jest.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    plugin.__spectrogramInternalsForTests().drawSpectrogram([[new Uint8Array([0, 1])]])
+    const [canvas] = plugin.__spectrogramInternalsForTests().canvases
+    expect(canvas).toBeInstanceOf(HTMLCanvasElement)
 
     // [[]] = channels exist but a too-short buffer produced zero FFT frames
     expect(() => plugin.__spectrogramInternalsForTests().drawSpectrogram([[]])).not.toThrow()
