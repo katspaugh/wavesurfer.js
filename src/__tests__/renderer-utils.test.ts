@@ -68,6 +68,20 @@ describe('renderer-utils', () => {
         barMinHeight: 0,
       })
     })
+
+    it('keeps an explicit barGap of 0 instead of defaulting to half the bar width', () => {
+      const config = calculateBarRenderConfig({
+        width: 100,
+        height: 50,
+        length: 10,
+        options: { container: document.createElement('div'), barWidth: 3, barGap: 0 },
+        pixelRatio: 2,
+      })
+
+      expect(config.barWidth).toBe(6)
+      expect(config.barGap).toBe(0)
+      expect(config.barSpacing).toBe(6)
+    })
   })
 
   describe('calculateBarHeights', () => {
@@ -401,6 +415,12 @@ describe('renderer-utils', () => {
       // Bars enabled via barAlign only: draw defaults are barWidth 1, gap 0
       // (no gap when barWidth is unset) -- grid = 1.
       expect(clampWidthToBarGrid(10.5, { container, barAlign: 'top' })).toBe(10)
+    })
+
+    it('keeps bars adjacent when barGap is explicitly 0', () => {
+      const container = document.createElement('div')
+      // Grid = 3 + 0, not 3 + 1.5
+      expect(clampWidthToBarGrid(13, { container, barWidth: 3, barGap: 0 })).toBe(12)
     })
 
     it('agrees with calculateBarRenderConfig barSpacing at pixelRatio 1', () => {
