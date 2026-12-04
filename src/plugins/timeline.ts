@@ -291,15 +291,19 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
         },
       })
 
+      // A notch gets a label when it is within 5 ms of a multiple of the label interval, or within
+      // half a notch for notches closer together than 10 ms.
+      const labelTolerance = Math.min(0.005, timeInterval / 2)
+      const isOnInterval = (time: number, interval: number) =>
+        Math.abs(time - Math.round(time / interval) * interval) < labelTolerance
+
       const pending: PendingNotch[] = []
       for (let i = 0, notches = 0; i < duration; i += timeInterval, notches++) {
         const notch = notchEl.cloneNode() as HTMLElement
         const isPrimary =
-          Math.round(i * 100) % Math.round(primaryLabelInterval * 100) === 0 ||
-          (primaryLabelSpacing && notches % primaryLabelSpacing === 0)
+          isOnInterval(i, primaryLabelInterval) || (primaryLabelSpacing && notches % primaryLabelSpacing === 0)
         const isSecondary =
-          Math.round(i * 100) % Math.round(secondaryLabelInterval * 100) === 0 ||
-          (secondaryLabelSpacing && notches % secondaryLabelSpacing === 0)
+          isOnInterval(i, secondaryLabelInterval) || (secondaryLabelSpacing && notches % secondaryLabelSpacing === 0)
 
         if (isPrimary || isSecondary) {
           notch.style.height = '100%'
