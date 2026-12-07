@@ -16,18 +16,15 @@
  */
 
 import {
-  hzToScale,
   setupColorMap,
   createWrapperClickHandler,
   AUTO_GAIN_BUFFER_BUDGET_BYTES,
-  paintColumnPixels,
-  getCanvasPixelRatio,
-  efficientResample,
   drawFrequencyLabels,
 } from './spectrogram-render-utils.js'
 import { createSpectrogramWorkerClient, type WorkerRequest } from './spectrogram-worker-client.js'
 import { abortError, createSpectrogramDrawTracker, rejected, toError } from './spectrogram-draw-tracker.js'
 import { createSpectrogramFrequencyCalculator } from './spectrogram-frequency-calculator.js'
+import { createSpectrogramCanvasRenderer } from './spectrogram-canvas-renderer.js'
 // Windowed rendering strategy: segment map, eviction, uncovered-range
 // detection and progressive loading live in this shared, host-agnostic module so the
 // `rendering: 'windowed'` path here and the deprecated spectrogram-windowed.ts shim (which
@@ -517,9 +514,7 @@ export function spectrogramSetup(
   })
 
   let cachedFrequencies: Uint8Array[][] | null = null
-  let cachedResampledData: Uint8Array[][] | null = null
   let cachedBuffer: AudioBuffer | null = null
-  let cachedWidth = 0
   let cancelPendingRender: (() => void) | null = null
   let isRendering = false
   // Set when a redraw arrives while a render is already in flight
@@ -527,8 +522,6 @@ export function spectrogramSetup(
   let lastZoomLevel = 0
   const renderThrottleMs = 50 // Reduced frequency for better performance
   const zoomThreshold = 0.05 // More sensitive zoom detection
-  const canvasPages = new Map<number, HTMLCanvasElement>()
-  let scrollUnsubscribe: (() => void) | null = null
 
   // ---- setOptions() state ----
   const drawTracker = createSpectrogramDrawTracker({
@@ -593,40 +586,6 @@ export function spectrogramSetup(
     wrapper,
   )
 
-  function createSingleCanvas(width: number, height: number, offset: number): HTMLCanvasElement {
-    // See the labelsEl cast above for why this cast is needed.
-    const canvas = createElement('canvas', {
-      style: {
-        position: 'absolute',
-        left: `${Math.round(offset)}px`,
-        top: '0',
-        width: `${width}px`,
-        height: `${height}px`,
-        zIndex: '4',
-      },
-    }) as HTMLCanvasElement
-
-    // HiDPI: scale the backing store by devicePixelRatio (clamped for browser canvas limits)
-    // while the CSS size above stays width x height, so the spectrogram renders as crisp as
-    // its own axis labels (which have always scaled by devicePixelRatio). Drawing code keeps
-    // using CSS coordinates: the context scale below persists for every later getContext('2d')
-    // call on this canvas, since that returns the same context instance.
-    const pixelRatio = getCanvasPixelRatio(width, height)
-    canvas.width = Math.round(width * pixelRatio)
-    canvas.height = Math.round(height * pixelRatio)
-    if (pixelRatio !== 1) canvas.getContext('2d')?.scale(pixelRatio, pixelRatio)
-
-    canvasContainer.appendChild(canvas)
-    return canvas
-  }
-
-  function clearCanvases(): void {
-    scrollUnsubscribe?.()
-    scrollUnsubscribe = null
-    canvasPages.forEach((canvas) => canvas.remove())
-    canvasPages.clear()
-  }
-
   // Tolerant of a missing wavesurfer/wrapper (`?.` + `|| 0`, not a direct dereference): windowed
   // mode calls this far more eagerly than full mode (from timeupdate/scroll/redraw listeners,
   // and SegmentManager's own deps.getWidth()), including in windows where ctx.wavesurfer can be
@@ -676,6 +635,38 @@ export function spectrogramSetup(
     isDisposed: () => ctx.scope.disposed,
     onFullWorkerFailure: (generation, error) => drawTracker.recordFailure(generation, error),
     onRangeWorkerFailure: emitAsError,
+  })
+
+  const canvasRenderer = createSpectrogramCanvasRenderer({
+    canvasContainer,
+    wrapper,
+    maxCanvasWidth,
+    maxNodes: MAX_NODES,
+    getWidth,
+    getSettings: () => settings,
+    getColorMap: () => colorMap,
+    getFrequencyMax: () => frequencyMax,
+    setFrequencyMax: (value) => {
+      frequencyMax = value
+    },
+    getBufferSampleRate: () => buffer?.sampleRate,
+    getOptionsSampleRate: () => options.sampleRate,
+    getHasLabels: () => Boolean(options.labels),
+    loadLabels: (channels) =>
+      loadLabels(
+        currentOptions.labelsBackground,
+        '12px',
+        '12px',
+        '',
+        currentOptions.labelsColor,
+        currentOptions.labelsHzColor || currentOptions.labelsColor,
+        'center',
+        channels,
+      ),
+    getWavesurfer: () => ctx.wavesurfer,
+    raf: (fn) => ctx.scope.raf(fn),
+    markDrawVersion: () => drawTracker.markDrawVersion(),
+    emitReady: () => ctx.emit('ready'),
   })
 
   // The segment manager only exists in windowed mode; full mode never touches it. Timers go
@@ -805,7 +796,7 @@ export function spectrogramSetup(
     // produce plain number arrays (never real Uint8Array instances), but every consumer below
     // only relies on indexing/length/iteration, which plain arrays support identically. Not
     // runtime-validated, matching the pre-port behavior.
-    drawSpectrogram(data as Uint8Array[][], beforeReady)
+    canvasRenderer.drawSpectrogram(data as Uint8Array[][], beforeReady)
   }
 
   async function getFrequenciesData(): Promise<Uint8Array[][] | null> {
@@ -848,8 +839,7 @@ export function spectrogramSetup(
         // drawSpectrogram keys that cache on width alone, so after a buffer change at an
         // unchanged container width (cachedWidth === totalWidth) it would otherwise redraw the
         // previous buffer's resampled columns instead of resampling these new frequencies.
-        cachedResampledData = null
-        cachedWidth = 0
+        canvasRenderer.clearResampledCache()
         cachedFrequencies = frequencies
         cachedBuffer = decodedData
       } else if (cachedBuffer && cachedBuffer !== decodedData) {
@@ -878,9 +868,8 @@ export function spectrogramSetup(
       return
     }
     cachedFrequencies = null
-    cachedResampledData = null
+    canvasRenderer.clearResampledCache()
     cachedBuffer = null
-    cachedWidth = 0
     lastZoomLevel = 0
   }
 
@@ -1057,7 +1046,7 @@ export function spectrogramSetup(
           if (ctx.scope.disposed || !frequencies || generation !== drawTracker.generation) return
           // Draw what this render computed (cache hit, fresh data, or empty on failure)
           // rather than whatever the cache field holds
-          drawSpectrogram(frequencies, completeBeforeReady)
+          canvasRenderer.drawSpectrogram(frequencies, completeBeforeReady)
           version = drawTracker.drawVersion
         }
       }
@@ -1088,7 +1077,7 @@ export function spectrogramSetup(
 
     try {
       // Use cached frequencies for fast re-render
-      drawSpectrogram(cachedFrequencies, () => {
+      canvasRenderer.drawSpectrogram(cachedFrequencies, () => {
         completed = true
         drawTracker.completeDraw(drawTracker.drawVersion, generation)
       })
@@ -1113,250 +1102,6 @@ export function spectrogramSetup(
     if (!rerenderRequested || ctx.scope.disposed) return
     rerenderRequested = false
     throttledRender()
-  }
-
-  function drawSpectrogramSegment(
-    resampledPixels: Uint8Array[],
-    canvasCtx: CanvasRenderingContext2D,
-    canvasWidth: number,
-    segmentHeight: number,
-    yOffset: number,
-    xOffset: number,
-    totalWidth: number,
-    freqFrom: number,
-    freqMin: number,
-    freqMax: number,
-  ): void {
-    // Data is already resampled for the total width
-    const bitmapHeight = resampledPixels[0].length
-
-    // Calculate which portion of the resampled data corresponds to this canvas
-    const startIndex = Math.floor((xOffset / totalWidth) * resampledPixels.length)
-    const endIndex = Math.min(
-      Math.ceil(((xOffset + canvasWidth) / totalWidth) * resampledPixels.length),
-      resampledPixels.length,
-    )
-    const segmentPixels = resampledPixels.slice(startIndex, endIndex)
-
-    if (segmentPixels.length === 0) return
-
-    // Create ImageData for this segment
-    const segmentWidth = segmentPixels.length
-    const imageData = new ImageData(segmentWidth, bitmapHeight)
-    const data = imageData.data
-
-    // Always use quality rendering - users want accurate spectrograms
-    fillImageDataQuality(data, segmentPixels, segmentWidth, bitmapHeight)
-
-    // Calculate frequency scaling
-    const rMin = hzToScale(freqMin, settings.scale) / hzToScale(freqFrom, settings.scale)
-    const rMax = hzToScale(freqMax, settings.scale) / hzToScale(freqFrom, settings.scale)
-    const rMax1 = Math.min(1, rMax)
-
-    // Create and draw the bitmap - manage async properly
-    const bitmapPromise = createImageBitmap(
-      imageData,
-      0,
-      Math.round(bitmapHeight * (1 - rMax1)),
-      segmentWidth,
-      Math.round(bitmapHeight * (rMax1 - rMin)),
-    )
-
-    bitmapPromise
-      .then((bitmap) => {
-        try {
-          // Check if canvas is still valid before drawing
-          if (canvasCtx.canvas.parentNode) {
-            const drawHeight = (segmentHeight * rMax1) / rMax
-            const drawY = yOffset + segmentHeight * (1 - rMax1 / rMax)
-
-            canvasCtx.drawImage(bitmap, 0, drawY, canvasWidth, drawHeight)
-          }
-        } finally {
-          // Clean up bitmap to free memory, even if the canvas was removed before it resolved.
-          // The 'close' in bitmap guard is deliberate: some createImageBitmap polyfills (used in
-          // older/non-browser environments) don't implement .close() despite lib.dom's ImageBitmap
-          // type always declaring it.
-          if ('close' in bitmap) {
-            bitmap.close()
-          }
-        }
-      })
-      .catch(() => {
-        // Nothing to clean up on error - createImageBitmap rejected, so there's no bitmap and
-        // no canvas write to skip.
-      })
-  }
-
-  // Accepts either the [channel][frame][bin] shape every internal caller produces
-  // (Uint8Array[][]) or a flat single-channel [frame][bin] shape (Uint8Array[]) - only
-  // reachable via loadFrequenciesData's externally-supplied JSON, see
-  // SpectrogramPluginOptions.frequenciesDataUrl. Both shapes are duck-type compatible for the
-  // emptiness check below (Uint8Array and Uint8Array[] both have a numeric .length).
-  function drawSpectrogram(input: Uint8Array[][] | Uint8Array[], beforeReady?: () => void): void {
-    drawTracker.markDrawVersion()
-    if (!input || input.length === 0 || input.every((channel) => !channel || channel.length === 0)) {
-      // Nothing to draw (failed computation, or a buffer too short for a single FFT frame):
-      // remove any previously drawn canvases so no stale spectrogram stays on screen
-      clearCanvases()
-      return
-    }
-    // data is 1ch [sample, freq] format -> to [channel, sample, freq] format. The global
-    // (coercing) isNaN on input[0][0] discriminates the two shapes: for the flat shape
-    // input[0][0] is a raw number; for the nested shape it's a Uint8Array, which isNaN's
-    // ToNumber coercion turns into NaN for any frame with more than one bin. Matches the
-    // pre-port duck typing exactly.
-    const frequenciesData: Uint8Array[][] = isNaN(input[0][0] as unknown as number)
-      ? (input as Uint8Array[][])
-      : [input as Uint8Array[]]
-
-    // Clear existing canvases
-    clearCanvases()
-
-    // Set the height to fit all channels
-    const totalHeight = settings.height * frequenciesData.length
-    wrapper.style.height = totalHeight + 'px'
-
-    const totalWidth = getWidth()
-    const perCanvasWidth = Math.min(maxCanvasWidth, totalWidth)
-
-    // Nothing to render
-    if (totalWidth === 0 || totalHeight === 0) return
-
-    // Calculate number of canvases needed
-    const numCanvases = Math.ceil(totalWidth / perCanvasWidth)
-
-    // Smart resampling based on zoom level
-    let resampledData: Uint8Array[][]
-    const originalDataWidth = frequenciesData[0]?.length || 0
-    const needsResampling = totalWidth !== originalDataWidth
-
-    if (!needsResampling) {
-      // At high zoom levels, use original data directly - much faster!
-      resampledData = frequenciesData
-    } else if (cachedResampledData && cachedWidth === totalWidth) {
-      // Use cached resampled data
-      resampledData = cachedResampledData
-    } else {
-      // Only resample when actually needed
-      resampledData = efficientResample(frequenciesData, totalWidth)
-      cachedResampledData = resampledData
-      cachedWidth = totalWidth
-    }
-
-    // Maximum frequency represented in `frequenciesData`
-    // Use buffer.sampleRate if available (from getFrequencies), otherwise use the provided sampleRate
-    const freqFrom = buffer?.sampleRate ? buffer.sampleRate / 2 : (options.sampleRate || 0) / 2
-
-    // Default the max drawn frequency to Nyquist, mirroring what getFrequencies()/
-    // startWindowedRender() do on the audio-computed paths. The pre-computed frequenciesDataUrl
-    // path (render() -> loadFrequenciesData() -> here) never runs either of those, so without
-    // this frequencyMax would stay 0, the bitmap's source height would round to zero, and
-    // createImageBitmap would reject (silently - see drawSpectrogramSegment's catch), leaving
-    // the spectrogram blank. validateOptions guarantees options.sampleRate is set whenever
-    // frequenciesDataUrl is, so freqFrom is a real Nyquist value on that path.
-    frequencyMax = frequencyMax || freqFrom
-
-    // Minimum and maximum frequency we want to draw
-    const freqMin = settings.frequencyMin
-    const freqMax = frequencyMax
-
-    // Draw background if needed
-    const shouldDrawBackground = freqMax > freqFrom
-    const bgColor = shouldDrawBackground ? colorMap[colorMap.length - 1] : null
-
-    // Function to draw a single canvas
-    const drawCanvas = (canvasIndex: number) => {
-      if (canvasIndex < 0 || canvasIndex >= numCanvases) return
-      if (canvasPages.has(canvasIndex)) return
-
-      const offset = canvasIndex * perCanvasWidth
-      const canvasWidth = Math.min(perCanvasWidth, totalWidth - offset)
-
-      if (canvasWidth <= 0) return
-
-      const canvas = createSingleCanvas(canvasWidth, totalHeight, offset)
-      canvasPages.set(canvasIndex, canvas)
-      const canvasCtx = canvas.getContext('2d')
-
-      if (!canvasCtx) return
-
-      // Draw background if needed
-      if (shouldDrawBackground && bgColor) {
-        canvasCtx.fillStyle = `rgba(${bgColor[0] * 255}, ${bgColor[1] * 255}, ${bgColor[2] * 255}, ${bgColor[3]})`
-        canvasCtx.fillRect(0, 0, canvasWidth, totalHeight)
-      }
-
-      // Render each channel for this canvas segment
-      for (let c = 0; c < resampledData.length; c++) {
-        drawSpectrogramSegment(
-          resampledData[c],
-          canvasCtx,
-          canvasWidth,
-          settings.height,
-          c * settings.height,
-          offset,
-          totalWidth,
-          freqFrom,
-          freqMin,
-          freqMax,
-        )
-      }
-    }
-
-    const wavesurfer = ctx.wavesurfer
-    if (numCanvases <= 3 || totalWidth <= wavesurfer.getWidth()) {
-      for (let i = 0; i < numCanvases; i++) drawCanvas(i)
-    } else {
-      const renderVisibleCanvases = () => {
-        const scrollLeft = wavesurfer.getScroll()
-        const viewportWidth = wavesurfer.getWidth()
-        const buffer = viewportWidth / 2
-        const first = Math.max(0, Math.floor((scrollLeft - buffer) / perCanvasWidth))
-        const last = Math.min(numCanvases - 1, Math.ceil((scrollLeft + viewportWidth + buffer) / perCanvasWidth) - 1)
-
-        for (let i = first; i <= last; i++) drawCanvas(i)
-        if (canvasPages.size > MAX_NODES) {
-          for (const [index, canvas] of canvasPages) {
-            if (index >= first && index <= last) continue
-            canvas.remove()
-            canvasPages.delete(index)
-          }
-        }
-      }
-
-      renderVisibleCanvases()
-      let cancelFrame: (() => void) | undefined
-      const unsubscribe = wavesurfer.on('scroll', () => {
-        if (cancelFrame) return
-        cancelFrame = ctx.scope.raf(() => {
-          cancelFrame = undefined
-          renderVisibleCanvases()
-        })
-      })
-      scrollUnsubscribe = () => {
-        unsubscribe()
-        cancelFrame?.()
-      }
-    }
-
-    if (options.labels) {
-      loadLabels(
-        currentOptions.labelsBackground,
-        '12px',
-        '12px',
-        '',
-        currentOptions.labelsColor,
-        currentOptions.labelsHzColor || currentOptions.labelsColor,
-        'center',
-        frequenciesData.length,
-      )
-    }
-
-    // Settle the requests this draw shows before listeners run, so their actions only affect
-    // later requests
-    beforeReady?.()
-    ctx.emit('ready')
   }
 
   function loadLabels(
@@ -1385,18 +1130,6 @@ export function spectrogramSetup(
       frequencyMax,
       scale: settings.scale,
     })
-  }
-
-  function fillImageDataQuality(
-    data: Uint8ClampedArray,
-    segmentPixels: Uint8Array[],
-    segmentWidth: number,
-    bitmapHeight: number,
-  ): void {
-    // High quality rendering - process all pixels
-    for (let i = 0; i < segmentWidth; i++) {
-      paintColumnPixels(data, segmentPixels[i], colorMap, i, segmentWidth, bitmapHeight)
-    }
   }
 
   // ---- Wire up to wavesurfer (replaces the pre-port onInit()) ----
@@ -1482,11 +1215,11 @@ export function spectrogramSetup(
 
     // Release the decoded buffer and caches
     cachedFrequencies = null
-    cachedResampledData = null
+    canvasRenderer.clearResampledCache()
     cachedBuffer = null
     buffer = null
 
-    clearCanvases()
+    canvasRenderer.clearCanvases()
 
     // Windowed rendering: stop any pending progressive-load timer and drop every segment's
     // canvas from the DOM (clearCanvases() above only owns full-mode canvas pages).
@@ -1511,7 +1244,7 @@ export function spectrogramSetup(
       return cachedFrequencies
     },
     get cachedResampledData() {
-      return cachedResampledData
+      return canvasRenderer.getCachedResampledData()
     },
     get cachedBuffer() {
       return cachedBuffer
@@ -1520,7 +1253,7 @@ export function spectrogramSetup(
       return canvasContainer
     },
     get canvases() {
-      return Array.from(canvasPages.values())
+      return canvasRenderer.getCanvases()
     },
     get maxCanvasWidth() {
       return maxCanvasWidth
@@ -1533,7 +1266,7 @@ export function spectrogramSetup(
     },
     getFrequencies: frequencyCalculator.getFrequencies,
     calculateFrequenciesWithWorker: frequencyCalculator.calculateFrequenciesWithWorker,
-    drawSpectrogram,
+    drawSpectrogram: canvasRenderer.drawSpectrogram,
     windowed: isWindowed
       ? {
           segmentManager: segmentManager as SegmentManager,
