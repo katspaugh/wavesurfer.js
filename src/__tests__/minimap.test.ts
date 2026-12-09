@@ -441,11 +441,20 @@ describe('MinimapPlugin', () => {
       expect(onDrag).toHaveBeenCalledWith(0.4)
     })
 
+    test('forwards the selected time from the nested waveform interaction', async () => {
+      const { plugin, miniWaveSurfer } = await createInitializedMinimap()
+      const listener = jest.fn()
+      plugin.on('interaction', (newTime: number) => listener(newTime))
+
+      miniWaveSurfer.emit('interaction', 7.5)
+
+      expect(listener).toHaveBeenCalledWith(7.5)
+    })
+
     test.each([
       ['timeupdate', [3]],
       ['seeking', [4]],
       ['dblclick', [0.1, 0.2]],
-      ['interaction', []],
     ])('forwards %s from the nested wavesurfer', async (event, args) => {
       const { plugin, miniWaveSurfer } = await createInitializedMinimap()
       const listener = jest.fn()
