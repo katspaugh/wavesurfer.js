@@ -34,8 +34,8 @@ export type MinimapPluginEvents = BasePluginEvents & {
   dragend: [relativeX: number]
   /** When the user starts dragging the cursor */
   dragstart: [relativeX: number]
-  /** When the user interacts with the waveform (i.g. clicks or drags on it) */
-  interaction: []
+  /** When a click or drag on the minimap selects a new time in seconds */
+  interaction: [newTime: number]
   /** After the minimap is created */
   init: []
   /** When the audio is both decoded and can play */
