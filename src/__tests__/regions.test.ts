@@ -66,6 +66,35 @@ describe('RegionsPlugin', () => {
     expect(plugin.getRegions()).toEqual([])
   })
 
+  test('keeps the start and end of a region added before the audio is ready', () => {
+    const wavesurfer = createWaveSurfer(0)
+    const plugin = RegionsPlugin.create()
+    plugin._init({ ...wavesurfer, once: wavesurfer.on } as any)
+    const region = plugin.addRegion({ start: 1, end: 2 })
+    const marker = plugin.addRegion({ start: 3 })
+    const overflowing = plugin.addRegion({ start: 8, end: 12 })
+    const pastEnd = plugin.addRegion({ start: 12, end: 13 })
+    const onRender = jest.fn()
+    region.on('render', onRender)
+
+    wavesurfer.getDuration.mockReturnValue(10)
+    wavesurfer.emit('ready', 10)
+
+    expect(plugin.getRegions()).toEqual([region, marker, overflowing, pastEnd])
+    expect([region.start, region.end]).toEqual([1, 2])
+    expect(region.element?.style.left).toBe('10%')
+    expect(region.element?.style.right).toBe('80%')
+    expect(region.element?.getAttribute('part')).toBe(`region ${region.id}`)
+    expect(region.element?.querySelector('[part~="region-handle-left"]')).toBeTruthy()
+    expect([marker.start, marker.end]).toEqual([3, 3])
+    expect([overflowing.start, overflowing.end]).toEqual([8, 10])
+    expect([pastEnd.start, pastEnd.end]).toEqual([10, 10])
+    expect(pastEnd.element?.getAttribute('part')).toBe(`marker ${pastEnd.id}`)
+    expect(pastEnd.element?.querySelector('[part~="region-handle-left"]')).toBeNull()
+    expect(onRender).not.toHaveBeenCalled()
+    plugin.destroy()
+  })
+
   test.each([
     { handle: 'left', start: 2.1, end: 6 },
     { handle: 'right', start: 2, end: 6.1 },

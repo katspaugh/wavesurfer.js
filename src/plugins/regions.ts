@@ -228,6 +228,9 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
   }
 
   private clampPosition(time: number): number {
+    // Before the audio is loaded the duration is 0: keep the requested time,
+    // the region is clamped once the real duration arrives on 'ready'
+    if (!this.totalDuration) return Math.max(0, time)
     return Math.max(0, Math.min(this.totalDuration, time))
   }
 
@@ -654,9 +657,14 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     this.emit('update-end')
   }
 
-  public _setTotalDuration(totalDuration: number) {
+  public _setTotalDuration(totalDuration: number, clampBounds = false) {
     this.totalDuration = totalDuration
-    this.renderPosition()
+    if (clampBounds) {
+      // A region added before the duration was known kept its requested bounds
+      this.setBounds(this.start, this.end)
+    } else {
+      this.renderPosition()
+    }
   }
 
   /** Play the region from the start, pass `true` to stop at region end */
@@ -717,6 +725,33 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     this.emit('content-changed')
   }
 
+  private setBounds(start: number, end?: number) {
+    const { element } = this
+    if (!element) return
+
+    const wasMarker = this.start === this.end
+    this.start = this.clampPosition(start)
+    this.end = this.clampPosition(end ?? (wasMarker ? this.start : this.end))
+    this.renderPosition()
+    this.setPart()
+
+    // A marker turned into a range (or vice versa) must not keep its stale
+    // styling: swap the background/border and add/remove the resize handles
+    // to match what initElement() would have produced for the new shape.
+    const isMarker = this.start === this.end
+    if (isMarker !== wasMarker) {
+      element.style.backgroundColor = isMarker ? '' : this.color
+      element.style.borderLeft = isMarker ? '2px solid ' + this.color : 'none'
+      if (this.resize) {
+        if (isMarker) {
+          this.removeResizeHandles(element)
+        } else {
+          this.addResizeHandles(element)
+        }
+      }
+    }
+  }
+
   /** Update the region's options */
   public setOptions(
     options: Partial<
@@ -748,28 +783,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     }
 
     if (options.start !== undefined || options.end !== undefined) {
-      const wasMarker = this.start === this.end
-      this.start = this.clampPosition(options.start ?? this.start)
-      this.end = this.clampPosition(options.end ?? (wasMarker ? this.start : this.end))
-      this.renderPosition()
-      this.setPart()
-
-      // A marker turned into a range (or vice versa) must not keep its stale
-      // styling: swap the background/border and add/remove the resize handles
-      // to match what initElement() would have produced for the new shape.
-      const isMarker = this.start === this.end
-      if (isMarker !== wasMarker) {
-        this.element.style.backgroundColor = isMarker ? '' : this.color
-        this.element.style.borderLeft = isMarker ? '2px solid ' + this.color : 'none'
-        if (this.resize) {
-          if (isMarker) {
-            this.removeResizeHandles(this.element)
-          } else {
-            this.addResizeHandles(this.element)
-          }
-        }
-      }
-
+      this.setBounds(options.start ?? this.start, options.end)
       this.emit('render')
     }
 
@@ -1226,7 +1240,7 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
           ctx.wavesurfer.once('ready', (readyDuration) => {
             pendingRegions.delete(region)
             unsubscribeRemove()
-            region._setTotalDuration(readyDuration)
+            region._setTotalDuration(readyDuration, true)
             saveRegion(region, regionScope)
           }),
         )
