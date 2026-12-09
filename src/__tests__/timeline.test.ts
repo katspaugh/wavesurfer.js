@@ -85,6 +85,55 @@ describe('TimelinePlugin', () => {
     expect(labels).toEqual(['0', '10', '20', '30', '40', '50', '1:00', '1:10', '1:20', '1:30', '1:40', '1:50', '2:00'])
   })
 
+  const labelsOf = (wavesurfer: ReturnType<typeof createWaveSurfer>, mode: 'primary' | 'secondary') =>
+    Array.from(
+      wavesurfer.getWrapper().querySelectorAll<HTMLElement>(`[part~="timeline-notch-${mode}"]`),
+      (notch) => notch.textContent,
+    )
+
+  test('labels millisecond intervals on the configured cadence', () => {
+    const wavesurfer = createWaveSurfer(0.09, 900)
+    const plugin = TimelinePlugin.create({
+      duration: 0.09,
+      timeInterval: 0.005,
+      primaryLabelInterval: 0.025,
+      secondaryLabelInterval: 0.025,
+    })
+
+    plugin._init(wavesurfer as any)
+
+    expect(labelsOf(wavesurfer, 'primary')).toEqual(['0', '0.025', '0.05', '0.075'])
+  })
+
+  test('labels intervals that are not a whole number of milliseconds', () => {
+    const wavesurfer = createWaveSurfer(0.05, 1000)
+    const plugin = TimelinePlugin.create({
+      duration: 0.05,
+      timeInterval: 0.0025,
+      primaryLabelInterval: 0.0125,
+      secondaryLabelInterval: 0.0075,
+    })
+
+    plugin._init(wavesurfer as any)
+
+    expect(labelsOf(wavesurfer, 'primary')).toEqual(['0', '0.013', '0.025', '0.038'])
+    expect(labelsOf(wavesurfer, 'secondary')).toEqual(['0.008', '0.015', '0.023', '0.03', '0.045'])
+  })
+
+  test('still labels the notch nearest each interval when notches do not divide it', () => {
+    const wavesurfer = createWaveSurfer(3, 300)
+    const plugin = TimelinePlugin.create({
+      duration: 3,
+      timeInterval: 0.333,
+      primaryLabelInterval: 1,
+      secondaryLabelInterval: 1,
+    })
+
+    plugin._init(wavesurfer as any)
+
+    expect(labelsOf(wavesurfer, 'primary')).toEqual(['0', '0.999', '1.998', '2.997'])
+  })
+
   test('preserves high precision offsets for notch positions', () => {
     const wavesurfer = createWaveSurfer(1, 100)
     const plugin = TimelinePlugin.create({
