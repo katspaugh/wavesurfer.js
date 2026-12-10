@@ -103,6 +103,8 @@ class MockMediaRecorder {
 }
 
 class MockAudioContext {
+  readonly sampleRate = 48_000
+
   createMediaStreamSource() {
     return { connect: jest.fn(), disconnect: jest.fn() }
   }
@@ -760,7 +762,11 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
       const analyserSpy = jest.spyOn(MockAudioContext.prototype, 'createAnalyser').mockReturnValue({
         fftSize: 32,
         frequencyBinCount: 16,
-        getFloatTimeDomainData: jest.fn((samples: Float32Array) => samples.fill(level)),
+        getFloatTimeDomainData: jest.fn((samples: Float32Array) => {
+          samples.fill(0)
+          // A transient in the second half of a 32-sample analyser window.
+          samples[24] = level
+        }),
       })
       let drawWaveform!: () => void
       const intervalSpy = jest.spyOn(global, 'setInterval').mockImplementation(((callback: () => void) => {
