@@ -72,6 +72,25 @@ describe('TimelinePlugin', () => {
     expect(labels.filter((label) => label?.endsWith(':60'))).toEqual([])
   })
 
+  test.each([
+    [1, 0.1, 10],
+    [10, 0.1, 100],
+    [2.1, 0.01, 210],
+  ])('a %ps track with a %ps interval has %p notches and none at its end', (duration, timeInterval, count) => {
+    const pxPerSec = 100
+    const wavesurfer = createWaveSurfer(duration, duration * pxPerSec)
+    const plugin = TimelinePlugin.create({ duration, timeInterval })
+
+    plugin._init(wavesurfer as any)
+
+    const offsets = Array.from(
+      wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part^="timeline-notch"]'),
+      (notch) => parseFloat(notch.style.left),
+    )
+    expect(offsets).toHaveLength(count)
+    expect(Math.max(...offsets)).toBeLessThan(duration * pxPerSec)
+  })
+
   test('default labels switch to minutes at exactly one minute', () => {
     const wavesurfer = createWaveSurfer(130, 1300)
     const plugin = TimelinePlugin.create({ duration: 130 })
