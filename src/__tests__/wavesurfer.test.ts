@@ -1090,6 +1090,32 @@ describe('WebAudio backend composition', () => {
       ;(globalThis as any).AudioContext = originalAudioContext
     }
   })
+
+  test('setOptions() with a new duration keeps getDuration() in step for source-less peaks', async () => {
+    const { MockAudioContext } = makeMockAudioContext()
+    const originalAudioContext = (globalThis as any).AudioContext
+    ;(globalThis as any).AudioContext = MockAudioContext
+    try {
+      const ws = WaveSurfer.create({ container: document.createElement('div'), backend: 'WebAudio' })
+      await ws.load('', [[0, 0.5, 1]], 1)
+      expect(ws.getDuration()).toBe(1)
+
+      // Subscribers of the new buffer already see the new duration
+      const seen: number[] = []
+      const unsubscribe = ws.getState().audioBuffer.subscribe(() => seen.push(ws.getDuration()))
+
+      ws.setOptions({ peaks: [[0, 1]], duration: 4 })
+      expect(ws.getDuration()).toBe(4)
+
+      ws.setOptions({ duration: 7 })
+      expect(ws.getDuration()).toBe(7)
+      expect(seen).toEqual([4, 7])
+      unsubscribe()
+      ws.destroy()
+    } finally {
+      ;(globalThis as any).AudioContext = originalAudioContext
+    }
+  })
 })
 
 describe('terminal destroy: mutating APIs are no-ops', () => {
