@@ -298,7 +298,9 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
         Math.abs(time - Math.round(time / interval) * interval) < labelTolerance
 
       const pending: PendingNotch[] = []
-      for (let i = 0, notches = 0; i < duration; i += timeInterval, notches++) {
+      // Multiply rather than add up the interval: a sum drifts (ten steps of 0.1 make 0.9999999999999999),
+      // which adds a notch at the very end of the track and moves the others.
+      for (let notches = 0, i = 0; i < duration; notches++, i = notches * timeInterval) {
         const notch = notchEl.cloneNode() as HTMLElement
         const isPrimary =
           isOnInterval(i, primaryLabelInterval) || (primaryLabelSpacing && notches % primaryLabelSpacing === 0)
