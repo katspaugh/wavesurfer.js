@@ -153,10 +153,19 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   }
 
   set src(value: string) {
+    // Like HTMLMediaElement, a new source stops playback and rewinds (but emits
+    // 'pause', so listeners don't stay "playing"). A pending stopAt() is dropped,
+    // or its late 'ended' would move the position back to the old stop time.
+    this.pause()
+    this.cancelScheduledStop()
+    const rewound = this.playbackPosition !== 0
+    this.playbackPosition = 0
+
     this.currentSrc = value
     this._duration = undefined
     // A new load starts with a clean slate, like HTMLMediaElement.error
     this.error = null
+    if (rewound) this.emit('timeupdate')
 
     // Invalidate any in-flight fetch/decode chain for a previous assignment.
     // A generation check (not a URL comparison) so that re-setting the SAME
