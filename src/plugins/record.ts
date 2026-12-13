@@ -212,7 +212,7 @@ function setupRecord(
     if (options.continuousWaveform || options.scrollingWaveform) {
       analyser.fftSize = 32
     }
-    const bufferLength = analyser.frequencyBinCount
+    const bufferLength = analyser.fftSize
     const dataArray = new Float32Array(bufferLength)
 
     let sampleIdx = -1
@@ -325,7 +325,8 @@ function setupRecord(
       const wavesurfer = liveWavesurfer()
       if (wavesurfer) {
         const peaks = dataWindow
-        const totalDuration = peaks.length / FPS
+        // Continuous mode stores one peak per tick; the default preview stores PCM samples.
+        const totalDuration = peaks.length / (options.continuousWaveform ? FPS : audioContext.sampleRate)
         const windowDuration = options.scrollingWaveform ? options.scrollingWaveformWindow || 0 : totalDuration
         const cursorTime = isRecording() && options.continuousWaveform ? sampleIdx / FPS : 0
         const afterRender = () => {
