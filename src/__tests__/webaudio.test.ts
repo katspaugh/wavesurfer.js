@@ -621,6 +621,34 @@ describe('WebAudioPlayer', () => {
 
       expect(player.currentTime).toBe(0)
     })
+
+    // requests that were started and not aborted
+    const liveRequests = () =>
+      (global.fetch as jest.Mock).mock.calls.filter(([, init]) => !init.signal.aborted).map(([url]) => url)
+
+    test.each(['pause', 'timeupdate'] as const)('keeps a newer src set by a %s listener', (event) => {
+      const { player, audioContext } = createPlayer()
+      player.play()
+      audioContext.currentTime = 30
+      player.once(event, () => {
+        player.src = 'http://x/c.mp3'
+      })
+
+      player.src = 'http://x/b.mp3'
+
+      expect(player.src).toBe('http://x/c.mp3')
+      expect(liveRequests()).toEqual(['http://x/c.mp3'])
+    })
+
+    test('leaves no request running when a listener destroys the player', () => {
+      const { player } = createPlayer()
+      player.currentTime = 30
+      player.once('timeupdate', () => player.destroy())
+
+      player.src = 'http://x/b.mp3'
+
+      expect(liveRequests()).toEqual([])
+    })
   })
 })
 
