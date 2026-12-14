@@ -25,6 +25,7 @@ import { createSpectrogramWorkerClient, type WorkerRequest } from './spectrogram
 import { abortError, createSpectrogramDrawTracker, rejected, toError } from './spectrogram-draw-tracker.js'
 import { createSpectrogramFrequencyCalculator } from './spectrogram-frequency-calculator.js'
 import { createSpectrogramCanvasRenderer } from './spectrogram-canvas-renderer.js'
+import { createSpectrogramWindowedRenderer } from './spectrogram-windowed-renderer.js'
 // Windowed rendering strategy: segment map, eviction, uncovered-range
 // detection and progressive loading live in this shared, host-agnostic module so the
 // `rendering: 'windowed'` path here and the deprecated spectrogram-windowed.ts shim (which
@@ -637,6 +638,19 @@ export function spectrogramSetup(
     onRangeWorkerFailure: emitAsError,
   })
 
+  function loadDefaultLabels(channels: number): void {
+    loadLabels(
+      currentOptions.labelsBackground,
+      '12px',
+      '12px',
+      '',
+      currentOptions.labelsColor,
+      currentOptions.labelsHzColor || currentOptions.labelsColor,
+      'center',
+      channels,
+    )
+  }
+
   const canvasRenderer = createSpectrogramCanvasRenderer({
     canvasContainer,
     wrapper,
@@ -652,17 +666,7 @@ export function spectrogramSetup(
     getBufferSampleRate: () => buffer?.sampleRate,
     getOptionsSampleRate: () => options.sampleRate,
     getHasLabels: () => Boolean(options.labels),
-    loadLabels: (channels) =>
-      loadLabels(
-        currentOptions.labelsBackground,
-        '12px',
-        '12px',
-        '',
-        currentOptions.labelsColor,
-        currentOptions.labelsHzColor || currentOptions.labelsColor,
-        'center',
-        channels,
-      ),
+    loadLabels: loadDefaultLabels,
     getWavesurfer: () => ctx.wavesurfer,
     raf: (fn) => ctx.scope.raf(fn),
     markDrawVersion: () => drawTracker.markDrawVersion(),
@@ -702,68 +706,22 @@ export function spectrogramSetup(
       )
     : null
 
-  let cancelWindowedRenderTimer: (() => void) | null = null
-  function scheduleWindowedRender(): void {
-    cancelWindowedRenderTimer?.()
-    cancelWindowedRenderTimer = ctx.scope.timeout(() => {
-      cancelWindowedRenderTimer = null
-      // Fire-and-forget from a timer callback - nothing here awaits this promise, so a
-      // rejection (e.g. a deps.computeSegmentFrequencies() failure) must be caught here or it
-      // becomes an unhandled rejection instead of a normal plugin 'error' event.
-      segmentManager?.renderVisibleWindow().catch(emitAsError)
-    }, 16) // 60fps
-  }
-
-  let cancelQualityUpdateTimer: (() => void) | null = null
-  function scheduleQualityUpdate(): void {
-    cancelQualityUpdateTimer?.()
-    cancelQualityUpdateTimer = ctx.scope.timeout(() => {
-      cancelQualityUpdateTimer = null
-      segmentManager?.updateVisibleSegmentQuality().catch(emitAsError)
-    }, 500) // wait for zoom to settle
-  }
-
-  let lastWindowedPxPerSec = 0
-  function handleWindowedRedraw(): void {
-    const oldPxPerSec = lastWindowedPxPerSec
-    const newPxPerSec = frequencyCalculator.getWindowedPixelsPerSecond()
-    lastWindowedPxPerSec = newPxPerSec
-
-    // Only update canvas positions if zoom changed, keep frequency data!
-    if (oldPxPerSec !== newPxPerSec && segmentManager && segmentManager.segments.size > 0) {
-      const shouldRefreshQuality = segmentManager.updateSegmentPositions(oldPxPerSec, newPxPerSec)
-      if (shouldRefreshQuality) scheduleQualityUpdate()
-    }
-
-    scheduleWindowedRender()
-  }
-
-  function startWindowedRender(audioData: AudioBuffer): void {
-    buffer = audioData
-    frequencyMax = frequencyMax || audioData.sampleRate / 2
-
-    const channels = effectiveSplitChannels() ? audioData.numberOfChannels : 1
-    wrapper.style.height = settings.height * channels + 'px'
-
-    // Clear existing data and reset progressive loading
-    segmentManager?.reset()
-
-    if (options.labels) {
-      loadLabels(
-        currentOptions.labelsBackground,
-        '12px',
-        '12px',
-        '',
-        currentOptions.labelsColor,
-        currentOptions.labelsHzColor || currentOptions.labelsColor,
-        'center',
-        channels,
-      )
-    }
-
-    scheduleWindowedRender()
-    ctx.emit('ready')
-  }
+  const windowedRenderer = createSpectrogramWindowedRenderer({
+    segmentManager,
+    wrapper,
+    getHeight: () => settings.height,
+    getSplitChannels: effectiveSplitChannels,
+    getHasLabels: () => Boolean(options.labels),
+    loadLabels: loadDefaultLabels,
+    getWindowedPixelsPerSecond: () => frequencyCalculator.getWindowedPixelsPerSecond(),
+    onAudioBuffer: (audioData) => {
+      buffer = audioData
+      frequencyMax = frequencyMax || audioData.sampleRate / 2
+    },
+    setTimer: (fn, ms) => ctx.scope.timeout(fn, ms),
+    onError: emitAsError,
+    emitReady: () => ctx.emit('ready'),
+  })
 
   async function loadFrequenciesData(url: string | URL): Promise<void> {
     // Full-mode-only API: it ends by calling drawSpectrogram() straight onto the paginated
@@ -1170,13 +1128,13 @@ export function spectrogramSetup(
     // Windowed rendering reacts to playback position, scroll, and zoom directly (there's no
     // single full-buffer render to throttle) - the same event set the pre-unification
     // WindowedSpectrogramPlugin's onInit() subscribed.
-    ctx.scope.add(ctx.wavesurfer.on('timeupdate', () => scheduleWindowedRender()))
-    ctx.scope.add(ctx.wavesurfer.on('scroll', () => scheduleWindowedRender()))
-    ctx.scope.add(ctx.wavesurfer.on('redraw', () => handleWindowedRedraw()))
+    ctx.scope.add(ctx.wavesurfer.on('timeupdate', () => windowedRenderer.scheduleWindowedRender()))
+    ctx.scope.add(ctx.wavesurfer.on('scroll', () => windowedRenderer.scheduleWindowedRender()))
+    ctx.scope.add(ctx.wavesurfer.on('redraw', () => windowedRenderer.handleWindowedRedraw()))
     ctx.scope.add(
       ctx.wavesurfer.on('ready', () => {
         const decodedData = ctx.wavesurfer?.getDecodedData()
-        if (decodedData) startWindowedRender(decodedData)
+        if (decodedData) windowedRenderer.startWindowedRender(decodedData)
       }),
     )
 
@@ -1185,7 +1143,7 @@ export function spectrogramSetup(
     if (ctx.wavesurfer.getDecodedData()) {
       ctx.scope.timeout(() => {
         const decodedData = ctx.wavesurfer?.getDecodedData()
-        if (decodedData) startWindowedRender(decodedData)
+        if (decodedData) windowedRenderer.startWindowedRender(decodedData)
       }, 0)
     }
   } else {
