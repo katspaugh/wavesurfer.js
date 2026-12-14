@@ -15,6 +15,8 @@ class Player {
   private media: HTMLMediaElement
   private isExternalMedia = false
   private _ownBlobUrl: string | null = null
+  // Bumped by setSrc() and destroy(), so that setSrc() can tell it was re-entered
+  private srcGeneration = 0
 
   // Reactive state - make media state observable
   private _isPlaying: WritableSignal<boolean>
@@ -247,6 +249,7 @@ class Player {
   public setSrc(url: string, blob?: Blob) {
     const prevSrc = this.getSrc()
     if (url && prevSrc === url) return // no need to change the source
+    const generation = ++this.srcGeneration
 
     this.revokeSrc()
     const newSrc = blob instanceof Blob && (this.canPlayType(blob.type) || !url) ? URL.createObjectURL(blob) : url
@@ -261,6 +264,8 @@ class Player {
     // Reset the media element, otherwise it keeps the previous source
     if (prevSrc) {
       this.media.removeAttribute('src')
+      // The WebAudio backend emits events here: a listener may have set another source or destroyed the player
+      if (generation !== this.srcGeneration) return
     }
 
     if (newSrc || url) {
@@ -275,6 +280,7 @@ class Player {
   public destroy() {
     // Terminal: the reactive media-event bridge is torn down and not revived.
     this.pendingTime = null
+    this.srcGeneration++
     this.mediaScope.dispose()
 
     // Revoke blob URLs that we created
