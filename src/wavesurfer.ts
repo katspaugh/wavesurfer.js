@@ -562,13 +562,11 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       for (let i = 0; i < numberOfChannels; i++) {
         channelData.push(this.decodedData.getChannelData(i))
       }
-      this.decodedData = Decoder.createBuffer(channelData, options.duration)
-      this.wavesurferActions.setAudioBuffer(this.decodedData)
+      this.setDecodedData(Decoder.createBuffer(channelData, options.duration))
     }
     if (options.peaks && options.duration) {
       // Create new decoded data buffer from peaks and duration
-      this.decodedData = Decoder.createBuffer(options.peaks, options.duration)
-      this.wavesurferActions.setAudioBuffer(this.decodedData)
+      this.setDecodedData(Decoder.createBuffer(options.peaks, options.duration))
     }
     this.renderer.setOptions(this.options)
 
@@ -900,6 +898,14 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
    */
   public loadBlob(blob: Blob, channelData?: WaveSurferOptions['peaks'], duration?: number): Promise<void> {
     return this.classifyLoadResult(this.loadAudio('', blob, channelData, duration))
+  }
+
+  /** Replace the decoded data and publish it, keeping a source-less WebAudioPlayer's duration in step */
+  private setDecodedData(decodedData: AudioBuffer) {
+    this.decodedData = decodedData
+    // A source-less WebAudioPlayer reports the duration it is given (see loadAudio), not the buffer's
+    if (this.webAudioPlayer && !this.player.getSrc()) this.webAudioPlayer.duration = decodedData.duration
+    this.wavesurferActions.setAudioBuffer(decodedData)
   }
 
   /**
