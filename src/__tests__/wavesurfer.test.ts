@@ -1092,6 +1092,62 @@ describe('WebAudio backend composition', () => {
   })
 })
 
+describe('WebAudio backend: a listener runs during a source change', () => {
+  const peaks = [[0, 1]]
+  const originalAudioContext = (globalThis as any).AudioContext
+  const originalFetch = globalThis.fetch
+  let fetchMock: jest.Mock
+
+  beforeEach(() => {
+    const { MockAudioContext } = makeMockAudioContext()
+    ;(globalThis as any).AudioContext = class extends MockAudioContext {
+      decodeAudioData = () => Promise.resolve({ duration: 10 })
+    }
+    fetchMock = jest.fn(() => Promise.resolve({ status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }))
+    globalThis.fetch = fetchMock
+  })
+
+  afterEach(() => {
+    ;(globalThis as any).AudioContext = originalAudioContext
+    globalThis.fetch = originalFetch
+  })
+
+  // A seeked player rewinds on the next source change, which emits 'timeupdate'
+  const createSeeked = async () => {
+    const ws = WaveSurfer.create({ container: document.createElement('div'), backend: 'WebAudio' })
+    await ws.load('a.mp3', peaks, 10)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    ws.setTime(3)
+    return ws
+  }
+
+  const requestedUrls = () => fetchMock.mock.calls.map(([url]) => url)
+
+  test('load() from a timeupdate listener replaces the load in progress', async () => {
+    const ws = await createSeeked()
+    let inner: Promise<void> | undefined
+    ws.once('timeupdate', () => {
+      inner = ws.load('c.mp3', peaks, 10)
+    })
+
+    await expect(ws.load('b.mp3', peaks, 10)).rejects.toThrow('superseded')
+    await inner
+
+    expect((ws as any).webAudioPlayer.src).toBe('c.mp3')
+    expect(requestedUrls()).toEqual(['a.mp3', 'c.mp3'])
+    ws.destroy()
+  })
+
+  test('destroy() from a timeupdate listener starts no new request', async () => {
+    const ws = await createSeeked()
+    ws.once('timeupdate', () => ws.destroy())
+
+    await ws.load('b.mp3', peaks, 10).catch(() => undefined)
+
+    expect(requestedUrls()).toEqual(['a.mp3'])
+  })
+})
+
 describe('terminal destroy: mutating APIs are no-ops', () => {
   test('play() after destroy does not restart external media; other mutators no-op', async () => {
     const ws = createWs()
