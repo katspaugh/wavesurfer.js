@@ -565,6 +565,91 @@ describe('WebAudioPlayer', () => {
       expect(onError).not.toHaveBeenCalled() // stale failure must be silent
     })
   })
+
+  describe('setting a new src', () => {
+    const originalFetch = global.fetch
+
+    beforeEach(() => {
+      global.fetch = jest.fn(() => new Promise<Response>(() => undefined))
+    })
+
+    afterEach(() => {
+      global.fetch = originalFetch
+    })
+
+    const createPlayer = () => {
+      const mock = createMockAudioContext()
+      const player = new WebAudioPlayer(mock.audioContext)
+      ;(player as any).buffer = createMockBuffer(60)
+      return { ...mock, player }
+    }
+
+    test('rewinds to the start and reports it', () => {
+      const { player } = createPlayer()
+      player.currentTime = 30
+      const onTimeupdate = jest.fn()
+      player.on('timeupdate', onTimeupdate)
+
+      player.src = 'http://x/b.mp3'
+
+      expect(player.currentTime).toBe(0)
+      expect(onTimeupdate).toHaveBeenCalledTimes(1)
+    })
+
+    test('stops playback of the previous source', () => {
+      const { player, audioContext, bufferSource } = createPlayer()
+      player.play()
+      audioContext.currentTime = 30
+      const onPause = jest.fn()
+      player.on('pause', onPause)
+
+      player.src = 'http://x/b.mp3'
+
+      expect(bufferSource.stop).toHaveBeenCalled()
+      expect(player.currentTime).toBe(0)
+      expect(onPause).toHaveBeenCalledTimes(1)
+    })
+
+    test('drops a pending stopAt()', () => {
+      const { player, audioContext, dispatchEnded } = createPlayer()
+      player.play()
+      player.stopAt(20)
+      audioContext.currentTime = 25
+
+      player.src = 'http://x/b.mp3'
+      dispatchEnded()
+
+      expect(player.currentTime).toBe(0)
+    })
+
+    // requests that were started and not aborted
+    const liveRequests = () =>
+      (global.fetch as jest.Mock).mock.calls.filter(([, init]) => !init.signal.aborted).map(([url]) => url)
+
+    test.each(['pause', 'timeupdate'] as const)('keeps a newer src set by a %s listener', (event) => {
+      const { player, audioContext } = createPlayer()
+      player.play()
+      audioContext.currentTime = 30
+      player.once(event, () => {
+        player.src = 'http://x/c.mp3'
+      })
+
+      player.src = 'http://x/b.mp3'
+
+      expect(player.src).toBe('http://x/c.mp3')
+      expect(liveRequests()).toEqual(['http://x/c.mp3'])
+    })
+
+    test('leaves no request running when a listener destroys the player', () => {
+      const { player } = createPlayer()
+      player.currentTime = 30
+      player.once('timeupdate', () => player.destroy())
+
+      player.src = 'http://x/b.mp3'
+
+      expect(liveRequests()).toEqual([])
+    })
+  })
 })
 
 describe('suspended AudioContext', () => {
