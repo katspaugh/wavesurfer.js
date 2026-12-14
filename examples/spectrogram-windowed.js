@@ -11,6 +11,8 @@ import WindowedSpectrogram from 'wavesurfer.js/dist/plugins/spectrogram-windowed
 import ZoomPlugin from 'wavesurfer.js/dist/plugins/zoom.esm.js'
 import TimelinePlugin from 'wavesurfer.js/dist/plugins/timeline.esm.js'
 
+const initialZoom = 100
+
 // Create an instance of WaveSurfer
 const ws = WaveSurfer.create({
   container: '#waveform',
@@ -18,7 +20,7 @@ const ws = WaveSurfer.create({
   progressColor: 'rgb(100, 0, 100)',
   url: '/examples/audio/librivox.mp3',
   sampleRate: 44100,
-  minPxPerSec: 100,
+  minPxPerSec: initialZoom,
 })
 
 // Initialize the Windowed Spectrogram plugin
@@ -54,12 +56,14 @@ ws.registerPlugin(
 )
 
 // Show the current zoom level
-ws.on('zoom', (minPxPerSec) => {
-  const zoomDisplay = document.querySelector('#zoom-level')
-  if (zoomDisplay) {
+const zoomDisplay = document.querySelector('#zoom-level')
+if (zoomDisplay) {
+  const updateZoom = (minPxPerSec) => {
     zoomDisplay.textContent = `${Math.round(minPxPerSec)} px/s`
   }
-})
+  updateZoom(initialZoom)
+  ws.on('zoom', updateZoom)
+}
 
 // Play on click
 ws.once('interaction', () => {
@@ -69,7 +73,7 @@ ws.once('interaction', () => {
 /*
 <html>
   <div style="margin-bottom: 10px;">
-    Zoom level: <span id="zoom-level">50 px/s</span>
+    Zoom level: <span id="zoom-level"></span>
   </div>
   <div id="waveform"></div>
   <p>
