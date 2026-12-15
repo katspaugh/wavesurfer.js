@@ -957,10 +957,11 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       const data = []
       const sampleSize = channel.length / maxLength
       for (let j = 0; j < maxLength; j++) {
-        const sample = channel.slice(Math.floor(j * sampleSize), Math.ceil((j + 1) * sampleSize))
+        const start = Math.floor(j * sampleSize)
+        const end = Math.min(channel.length, Math.ceil((j + 1) * sampleSize))
         let max = 0
-        for (let x = 0; x < sample.length; x++) {
-          const n = sample[x]
+        for (let x = start; x < end; x++) {
+          const n = channel[x]
           if (Math.abs(n) > Math.abs(max)) max = n
         }
         data.push(Math.round(max * precision) / precision)

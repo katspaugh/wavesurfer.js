@@ -236,6 +236,17 @@ describe('WaveSurfer public methods', () => {
     expect(peaks[0]).toEqual([0, 1, -1])
   })
 
+  test('exportPeaks scans fractional windows without copying the samples', () => {
+    const ws = createWs()
+    const channel = new Float32Array([0.25, -0.875, 0.875, 0.5, 0.125])
+    const slice = jest.spyOn(channel, 'slice')
+    ;(ws as any).decodedData = { numberOfChannels: 1, getChannelData: () => channel }
+
+    // The first two windows overlap at -0.875. It wins the tie with +0.875 in the second.
+    expect(ws.exportPeaks({ maxLength: 3 })).toEqual([[-0.875, -0.875, 0.5]])
+    expect(slice).not.toHaveBeenCalled()
+  })
+
   test('getDuration falls back to decoded data', () => {
     const ws = createWs()
     const media = ws.getMediaElement()!
