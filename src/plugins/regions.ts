@@ -180,6 +180,8 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
   public isRemoved = false
   /** True while the region body is being dragged; guards virtualization from detaching it mid-drag */
   public isDragging = false
+  // A range keeps its shape while a resize brings its endpoints together.
+  private rendersAsMarker: boolean
   private autoScrollDirection: AutoScrollDirection = 'none'
   private resizeHandleCleanup: (() => void) | null = null
   private contentListenersCleanup: (() => void) | null = null
@@ -209,6 +211,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     this.id = params.id || `region-${Math.random().toString(32).slice(2)}`
     this.start = this.clampPosition(params.start)
     this.end = this.clampPosition(params.end ?? params.start)
+    this.rendersAsMarker = this.start === this.end
     this.drag = params.drag ?? true
     this.resize = params.resize ?? true
     this.resizeStart = params.resizeStart ?? true
@@ -235,8 +238,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
   }
 
   private setPart() {
-    const isMarker = this.start === this.end
-    this.element?.setAttribute('part', `${isMarker ? 'marker' : 'region'} ${this.id}`)
+    this.element?.setAttribute('part', `${this.rendersAsMarker ? 'marker' : 'region'} ${this.id}`)
   }
 
   private addResizeHandles(element: HTMLElement) {
@@ -368,7 +370,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
 
   // Only called from the constructor, before a region can be removed
   private initElement(): HTMLElement {
-    const isMarker = this.start === this.end
+    const isMarker = this.rendersAsMarker
 
     let elementTop = 0
     let elementHeight = 100
@@ -384,7 +386,8 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
         top: `${elementTop}%`,
         height: `${elementHeight}%`,
         backgroundColor: isMarker ? 'none' : this.color,
-        borderLeft: isMarker ? '2px solid ' + this.color : 'none',
+        borderLeft: isMarker ? '2px solid' : 'none',
+        borderLeftColor: isMarker ? this.color : '',
         borderRadius: '2px',
         boxSizing: 'border-box',
         transition: 'background-color 0.2s ease',
@@ -733,15 +736,16 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     this.start = this.clampPosition(start)
     this.end = this.clampPosition(end ?? (wasMarker ? this.start : this.end))
     this.renderPosition()
-    this.setPart()
 
     // A marker turned into a range (or vice versa) must not keep its stale
     // styling: swap the background/border and add/remove the resize handles
     // to match what initElement() would have produced for the new shape.
     const isMarker = this.start === this.end
-    if (isMarker !== wasMarker) {
+    if (isMarker !== wasMarker && isMarker !== this.rendersAsMarker) {
+      this.rendersAsMarker = isMarker
       element.style.backgroundColor = isMarker ? '' : this.color
-      element.style.borderLeft = isMarker ? '2px solid ' + this.color : 'none'
+      element.style.borderLeft = isMarker ? '2px solid' : 'none'
+      if (isMarker) element.style.borderLeftColor = this.color
       if (this.resize) {
         if (isMarker) {
           this.removeResizeHandles(element)
@@ -750,6 +754,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
         }
       }
     }
+    this.setPart()
   }
 
   /** Update the region's options */
@@ -774,7 +779,11 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
 
     if (options.color) {
       this.color = options.color
-      this.element.style.backgroundColor = this.color
+      if (this.rendersAsMarker) {
+        this.element.style.borderLeftColor = this.color
+      } else {
+        this.element.style.backgroundColor = this.color
+      }
     }
 
     if (options.drag !== undefined) {

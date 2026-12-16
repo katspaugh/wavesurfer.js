@@ -115,6 +115,7 @@ describe('WaveSurfer Regions plugin tests', () => {
       region.setOptions({ color: 'rgba(100, 0, 0, 0.1)' })
 
       expect(region.color).to.equal('rgba(100, 0, 0, 0.1)')
+      expect(region.element.style.backgroundColor).to.equal(region.color)
 
       region.remove()
     })
@@ -149,10 +150,24 @@ describe('WaveSurfer Regions plugin tests', () => {
   it('should create markers', () => {
     cy.window().then((win) => {
       const regions = win.wavesurfer.getActivePlugins()[0]
-      const region = regions.addRegion({ start: 3, content: 'Marker', color: 'rgba(0, 100, 100, 0.2)' })
-      expect(region.start).to.equal(3)
-      expect(region.end).to.equal(3)
-      expect(region.element.style.backgroundColor).to.equal('')
+      const marker = regions.addRegion({ start: 3, content: 'Marker', color: 'var(--marker-color)' })
+      const range = regions.addRegion({ start: 3, end: 8, color: 'var(--marker-color)' })
+      range.setOptions({ end: 3 })
+
+      for (const region of [marker, range]) {
+        region.element.style.setProperty('--marker-color', 'blue')
+        expect(region.start).to.equal(3)
+        expect(region.end).to.equal(3)
+        expect(region.element.style.backgroundColor).to.equal('')
+        region.setOptions({ color: 'red' })
+        region.element.style.removeProperty('--marker-color')
+        cy.wrap(region.element).should(($element) => {
+          const style = win.getComputedStyle($element[0])
+          expect(parseFloat(style.borderLeftWidth)).to.be.greaterThan(0)
+          expect(style.borderLeftStyle).to.equal('solid')
+          expect(style.borderLeftColor).to.equal('rgb(255, 0, 0)')
+        })
+      }
     })
   })
 

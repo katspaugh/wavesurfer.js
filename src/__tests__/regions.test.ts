@@ -560,18 +560,51 @@ describe('Region setOptions shape changes', () => {
     expect(element.style.borderLeft).toContain('2px solid')
     expect(element.querySelectorAll('[part*="region-handle"]').length).toBe(0)
 
+    region.setOptions({ color: 'red' })
+    expect(element.style.borderLeftColor).toBe('red')
+    expect(element.style.backgroundColor).toBe('')
+
     // Marker -> range: must pick up the region background, drop the marker
     // border, and gain resize handles.
     region.setOptions({ start: 2, end: 4 })
-    expect(element.style.backgroundColor).toBe(color)
+    expect(element.style.backgroundColor).toBe('red')
     expect(element.style.borderLeft === 'none' || element.style.borderLeft === '').toBe(true)
     expect(element.querySelectorAll('[part*="region-handle"]').length).toBe(2)
 
     // Range -> marker: back to marker styling, resize handles removed.
-    region.setOptions({ start: 3, end: 3 })
+    region.setOptions({ start: 3, end: 3, color: 'blue' })
     expect(element.style.borderLeft).toContain('2px solid')
+    expect(element.style.borderLeftColor).toBe('blue')
     expect(element.style.backgroundColor).toBe('')
     expect(element.querySelectorAll('[part*="region-handle"]').length).toBe(0)
+  })
+
+  test('keeps the color and active handle when a resize listener sets the current bounds', () => {
+    const wavesurfer = createWaveSurfer(10)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const container = wavesurfer.getWrapper().querySelector<HTMLElement>('[part="regions-container"]')!
+    mockRect(container, { left: 0, top: 0, width: 100, height: 100 })
+
+    const region = plugin.addRegion({ start: 2, end: 4, color: 'red' })
+    plugin.on('region-update', (r) => r.setOptions({ id: 'marker', start: r.start, end: r.end, color: 'blue' }))
+    const updated = jest.fn()
+    plugin.on('region-updated', updated)
+    jest.runOnlyPendingTimers()
+
+    const handle = region.element!.querySelector<HTMLElement>('[part~="region-handle-right"]')!
+    handle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 40 }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, cancelable: true }))
+    expect(region.end).toBe(region.start)
+    expect(handle.isConnected).toBe(true)
+    expect(region.element?.style.backgroundColor).toBe('blue')
+    expect(region.element?.getAttribute('part')).toBe('region marker')
+
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 40, cancelable: true }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 40 }))
+    expect(region.end).toBe(4)
+    expect(region.element?.querySelectorAll('[part~="region-handle"]')).toHaveLength(2)
+    expect(updated).toHaveBeenCalledWith(region, 'end')
   })
 })
 
