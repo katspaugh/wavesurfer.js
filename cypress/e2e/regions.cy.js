@@ -365,4 +365,22 @@ describe('WaveSurfer Regions plugin tests', () => {
       cy.get('#waveform').matchImageSnapshot('regions-channelIdx')
     })
   })
+
+  it('should position a region added before the stereo audio is ready', () => {
+    cy.window().then(async (win) => {
+      const regions = win.Regions.create()
+      const wavesurfer = win.WaveSurfer.create({ container: '#otherWaveform', splitChannels: true, plugins: [regions] })
+      const region = regions.addRegion({ start: 1, end: 2, channelIdx: 1 })
+
+      await wavesurfer.load('', [[0, 1], [1, 0]], 10)
+      expect(region.element.style.top).to.equal('50%')
+      expect(region.element.style.height).to.equal('50%')
+
+      await wavesurfer.load('', [[0, 1]], 10)
+      expect(regions.getRegions()).to.deep.equal([region])
+      expect(region.element.style.top).to.equal('0%')
+      expect(region.element.style.height).to.equal('100%')
+      wavesurfer.destroy()
+    })
+  })
 })

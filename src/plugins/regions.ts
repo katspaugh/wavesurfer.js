@@ -198,7 +198,6 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
      * `subscriptions` array; `remove()` disposes it in one shot.
      */
     private scope: Scope,
-    private numberOfChannels = 0,
     /**
      * The wavesurfer instance this region is rendered into, used to follow and
      * drive the container's horizontal scroll while dragging or resizing.
@@ -223,6 +222,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     this.contentEditable = params.contentEditable ?? this.contentEditable
     this.avoidOverlapping = params.avoidOverlapping ?? this.avoidOverlapping
     this.element = this.initElement()
+    this.renderChannelPosition()
     this.setContent(params.content)
     this.setPart()
 
@@ -372,19 +372,9 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
   private initElement(): HTMLElement {
     const isMarker = this.rendersAsMarker
 
-    let elementTop = 0
-    let elementHeight = 100
-
-    if (this.channelIdx >= 0 && this.numberOfChannels > 0 && this.channelIdx < this.numberOfChannels) {
-      elementHeight = 100 / this.numberOfChannels
-      elementTop = elementHeight * this.channelIdx
-    }
-
     const element = createElement('div', {
       style: {
         position: 'absolute',
-        top: `${elementTop}%`,
-        height: `${elementHeight}%`,
         backgroundColor: isMarker ? 'none' : this.color,
         borderLeft: isMarker ? '2px solid' : 'none',
         borderLeftColor: isMarker ? this.color : '',
@@ -410,6 +400,15 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     const end = (this.totalDuration - this.end) / this.totalDuration
     this.element.style.left = `${start * 100}%`
     this.element.style.right = `${end * 100}%`
+  }
+
+  private renderChannelPosition() {
+    if (!this.element) return
+    const numberOfChannels = this.wavesurfer?.getDecodedData()?.numberOfChannels ?? 0
+    const hasChannel = this.channelIdx >= 0 && this.channelIdx < numberOfChannels
+    const height = hasChannel ? 100 / numberOfChannels : 100
+    this.element.style.top = `${hasChannel ? height * this.channelIdx : 0}%`
+    this.element.style.height = `${height}%`
   }
 
   private toggleCursor(toggle: boolean) {
@@ -662,6 +661,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
 
   public _setTotalDuration(totalDuration: number, clampBounds = false) {
     this.totalDuration = totalDuration
+    this.renderChannelPosition()
     if (clampBounds) {
       // A region added before the duration was known kept its requested bounds
       this.setBounds(this.start, this.end)
@@ -1237,9 +1237,8 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
       }
 
       const duration = ctx.wavesurfer.getDuration()
-      const numberOfChannels = ctx.wavesurfer.getDecodedData()?.numberOfChannels
       const regionScope = ctx.scope.child()
-      const region = new SingleRegion(options, duration, regionScope, numberOfChannels, ctx.wavesurfer)
+      const region = new SingleRegion(options, duration, regionScope, ctx.wavesurfer)
       if (!duration) {
         // Pending regions stay out of getRegions() until ready, but clearRegions()
         // and destroy() must still remove them and cancel their ready listeners.
@@ -1313,7 +1312,6 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
           scrollState.scrollLeft = ctx.wavesurfer.getScroll()
           unsubscribeScroll = ctx.scope.add(ctx.wavesurfer.on('scroll', onScroll))
           const duration = ctx.wavesurfer.getDuration()
-          const numberOfChannels = ctx.wavesurfer?.getDecodedData()?.numberOfChannels
           const { width } = ctx.wavesurfer.getWrapper().getBoundingClientRect()
           startTime = (startX / width) * duration
 
@@ -1332,7 +1330,6 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
             },
             duration,
             regionScope,
-            numberOfChannels,
             ctx.wavesurfer,
           )
 

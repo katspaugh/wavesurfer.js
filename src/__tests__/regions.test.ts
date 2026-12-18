@@ -9,7 +9,7 @@ const createWaveSurfer = (duration = 10, width = 100, scroll = 0) => {
 
   return {
     ...emitter,
-    getDecodedData: jest.fn(() => ({ numberOfChannels: 1 })),
+    getDecodedData: jest.fn(() => (duration ? { numberOfChannels: 1 } : null)),
     getDuration: jest.fn(() => duration),
     getScroll: jest.fn(() => scroll),
     getWidth: jest.fn(() => width),
@@ -92,6 +92,23 @@ describe('RegionsPlugin', () => {
     expect(pastEnd.element?.getAttribute('part')).toBe(`marker ${pastEnd.id}`)
     expect(pastEnd.element?.querySelector('[part~="region-handle-left"]')).toBeNull()
     expect(onRender).not.toHaveBeenCalled()
+    plugin.destroy()
+  })
+
+  test('positions channel regions using the newly loaded audio', () => {
+    const wavesurfer = createWaveSurfer(0)
+    const plugin = RegionsPlugin.create()
+    plugin._init({ ...wavesurfer, once: wavesurfer.on } as any)
+    const region = plugin.addRegion({ start: 1, end: 2, channelIdx: 1 })
+    const allChannels = plugin.addRegion({ start: 1, end: 2 })
+
+    wavesurfer.getDuration.mockReturnValue(10)
+    wavesurfer.getDecodedData.mockReturnValue({ numberOfChannels: 2 })
+    wavesurfer.emit('ready', 10)
+    expect(region.element?.style.top).toBe('50%')
+    expect(region.element?.style.height).toBe('50%')
+    expect(allChannels.element?.style.height).toBe('100%')
+
     plugin.destroy()
   })
 
