@@ -11,13 +11,9 @@
  * reference this module reproduces, except that an explicit noverlap of 0
  * now means no overlap (the re-fallback applies to null/undefined only).
  *
- * Pure with respect to output: every scratch buffer (frame, dB scratch) is owned by a
- * single call, so concurrent callers never share mutable state that could change what a
- * call returns. The one exception is a small, correctly-keyed FFT instance cache (see
- * `getOrCreateFFT` below) - that state is a pure performance optimization and cannot
- * itself change a call's output, unlike the worker's old unkeyed `let fft` global, which
- * could silently reuse a stale instance if params changed shape without also changing
- * `bufferSize`/`windowLength`.
+ * Each call owns its frame and dB scratch buffers. The bounded FFT cache also holds
+ * the transform workspace, which is fully initialized on each synchronous transform
+ * and never returned to callers (see `getOrCreateFFT` below).
  */
 
 import FFT from './fft.js'
@@ -36,12 +32,9 @@ import {
 /**
  * Bounded, keyed cache of FFT instances, reused across `computeFrequencies` calls.
  *
- * Why this is safe: `FFT.calculateSpectrum` allocates fresh `real`/`imag`/`spectrum`
- * buffers on every call and never reads a previous call's output back in - the only
- * fields it mutates on `this` (`peak`/`peakBand`) are write-only running-max bookkeeping
- * that nothing in this module (or the wider codebase) reads. So two calls through the
- * same FFT instance with the same params are deterministic and independent; only the
- * expensive one-time setup (window/sin/cos/bit-reversal tables) is being reused.
+ * Why this is safe: `FFT.calculateSpectrum` overwrites every real and imaginary
+ * input before starting the transform, and returns a fresh spectrum. No previous
+ * frame can affect the result. The running peak and peakBand aren't read here.
  *
  * Why it's keyed: every argument that affects the precomputed tables (bufferSize,
  * sampleRate, windowFunc, alpha, windowLength) is part of the key, so two calls that
@@ -155,8 +148,8 @@ export type FrequencyParams = {
  *
  * `channels` should already contain exactly the channel data (and sample range, via
  * `Float32Array.subarray`) the caller wants analyzed - this function always walks each
- * channel from index 0 to its full length. All scratch buffers (the analysis frame, the
- * autoGain dB scratch) are owned by a single call and never shared; the only thing shared
+ * channel from index 0 to its full length. The analysis frame and autoGain dB
+ * scratch are owned by a single call and never shared; the only thing shared
  * across calls is the bounded, correctly-keyed FFT instance cache described above
  * `getOrCreateFFT`, which cannot change a call's output.
  */

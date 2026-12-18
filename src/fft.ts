@@ -136,13 +136,16 @@ function FFT(bufferSize: number, sampleRate: number, windowFunc: string, alpha: 
     this.cosTable[i] = Math.cos(-Math.PI / i)
   }
 
+  // Reuse the transform workspace across frames. The bit-reversal loop
+  // overwrites both arrays in full; only the returned spectrum escapes.
+  const real = new Float32Array(bufferSize)
+  const imag = new Float32Array(bufferSize)
+
   this.calculateSpectrum = function (buffer: Float32Array): Float32Array {
     const bufferSize = this.bufferSize,
       cosTable = this.cosTable,
       sinTable = this.sinTable,
       reverseTable = this.reverseTable,
-      real = new Float32Array(bufferSize),
-      imag = new Float32Array(bufferSize),
       bSi = 2 / this.bufferSize,
       sqrt = Math.sqrt,
       spectrum = new Float32Array(bufferSize / 2)

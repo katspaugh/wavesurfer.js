@@ -22,6 +22,19 @@ describe('FFT zero-padding (windowLength)', () => {
     expect(Array.from(spectrumExplicit)).toEqual(Array.from(spectrum))
   })
 
+  it('keeps returned spectra independent and clears the workspace between frames', () => {
+    const fft = new (FFT as any)(512, SAMPLE_RATE, 'hann', undefined, 256)
+    const signal = makeSine(512, 1000, SAMPLE_RATE)
+    const first = fft.calculateSpectrum(signal)
+    const saved = first.slice()
+    const silence = fft.calculateSpectrum(new Float32Array(512))
+
+    expect(saved[32]).toBeGreaterThan(0)
+    expect(silence).toEqual(new Float32Array(256))
+    expect(first).toEqual(saved)
+    expect(fft.calculateSpectrum(signal)).toEqual(saved)
+  })
+
   it('keeps bin magnitudes calibrated when the window is zero-padded', () => {
     // Sine on bin 8 of a 64-sample transform = bin 64 of a 512-sample transform
     const frequency = (8 * SAMPLE_RATE) / 64
