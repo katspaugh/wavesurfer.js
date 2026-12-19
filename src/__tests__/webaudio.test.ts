@@ -282,6 +282,31 @@ describe('WebAudioPlayer', () => {
       expect(bufferSource.stop).toHaveBeenCalledWith(102.5)
     })
 
+    test('changing the playback rate keeps a pending stopAt on the new node, scaled to the new rate', () => {
+      const { audioContext, bufferSource, dispatchEnded } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+
+      audioContext.currentTime = 100
+      player.play()
+      player.stopAt(5)
+
+      // One second in, the rate doubles: 4 media seconds remain, i.e. 2 real seconds
+      audioContext.currentTime = 101
+      bufferSource.stop.mockClear()
+      player.playbackRate = 2
+
+      expect(bufferSource.stop).toHaveBeenLastCalledWith(103)
+      expect(player.paused).toBe(false)
+
+      // The new node reaches the stop position and ends: playback stops exactly there
+      audioContext.currentTime = 103.02
+      dispatchEnded()
+
+      expect(player.paused).toBe(true)
+      expect(player.currentTime).toBe(5)
+    })
+
     test('stopAt reports exactly the stop position after the buffer ends', () => {
       const { audioContext, dispatchEnded } = createMockAudioContext()
       const player = new WebAudioPlayer(audioContext)
