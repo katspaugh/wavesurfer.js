@@ -1,6 +1,31 @@
 const id = '#waveform'
 
 describe('WaveSurfer Envelope plugin tests', () => {
+  it('applies the volume at the last point even when it was supplied first', () => {
+    cy.visit('cypress/e2e/index.html')
+    cy.window().then(async (win) => {
+      const envelope = win.Envelope.create({
+        points: [
+          { time: 8, volume: 1 },
+          { time: 2, volume: 0 },
+        ],
+      })
+      const wavesurfer = win.WaveSurfer.create({
+        container: id,
+        duration: 10,
+        peaks: [[0, 1, -1, 0]],
+        plugins: [envelope],
+      })
+      await new Promise((resolve) => wavesurfer.once('ready', resolve))
+
+      wavesurfer.setTime(2)
+      expect(wavesurfer.getVolume()).to.equal(0)
+      wavesurfer.setTime(8)
+      expect(wavesurfer.getVolume()).to.equal(1)
+      wavesurfer.destroy()
+    })
+  })
+
   it('should render an envelope', () => {
     cy.visit('cypress/e2e/index.html')
     cy.window().then((win) => {
