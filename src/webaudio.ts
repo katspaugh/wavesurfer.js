@@ -69,7 +69,8 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   // The stop scheduled by stopAt(), while it is still pending. Cleared as soon
   // as it stops being pending -- either because it fired, or because something
   // else (an explicit pause, a seek, a rate change) stopped the buffer node
-  // first. `cancel` removes the 'ended' listener and its Scope disposer.
+  // first; the playbackRate setter then schedules it again on the new node.
+  // `cancel` removes the 'ended' listener and its Scope disposer.
   private scheduledStop: { node: AudioBufferSourceNode; time: number; cancel: () => void } | null = null
 
   constructor(audioContext?: AudioContext) {
@@ -360,11 +361,17 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   set playbackRate(value) {
     const changed = value !== this._playbackRate
     const wasPlaying = !this.paused
+    // The node is replaced below, which would drop a pending stopAt(): the stop
+    // belongs to the playback, not to the rate, so it is scheduled again on the new node
+    const stopTime = wasPlaying ? this.scheduledStop?.time : undefined
     if (wasPlaying) this._pause()
     this._playbackRate = value
     // _play() starts a new buffer node at the new rate; while paused, the
     // next _play() does
-    if (wasPlaying) this._play()
+    if (wasPlaying) {
+      this._play()
+      if (stopTime !== undefined) this.stopAt(stopTime)
+    }
 
     // Like an HTMLMediaElement, report a change of rate: Player's
     // playback-rate state is only updated from this event
