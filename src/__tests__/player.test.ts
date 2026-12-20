@@ -486,6 +486,77 @@ describe('Player', () => {
     expect(media.setSinkId).toHaveBeenCalledWith('id')
   })
 
+  test('setMediaElement tears down replaced internal media and treats the new element as external', () => {
+    const host = document.createElement('div')
+    const player = new TestPlayer({})
+    const internalMedia = player.getMediaElement()
+    host.appendChild(internalMedia)
+    internalMedia.setAttribute('src', 'https://example.com/internal.mp3')
+    const internalPause = jest.spyOn(internalMedia, 'pause')
+    const internalLoad = jest.spyOn(internalMedia, 'load')
+
+    const externalMedia = document.createElement('audio')
+    externalMedia.setAttribute('src', 'https://example.com/external.mp3')
+    document.body.appendChild(externalMedia)
+    const externalPause = jest.spyOn(externalMedia, 'pause')
+    const externalLoad = jest.spyOn(externalMedia, 'load')
+
+    try {
+      player.replaceMedia(externalMedia)
+
+      expect(internalPause).toHaveBeenCalledTimes(1)
+      expect(internalLoad).toHaveBeenCalledTimes(1)
+      expect(internalMedia.hasAttribute('src')).toBe(false)
+      expect(internalMedia.parentElement).toBeNull()
+
+      player.dispose()
+
+      expect(externalMedia.isConnected).toBe(true)
+      expect(externalMedia.getAttribute('src')).toBe('https://example.com/external.mp3')
+      expect(externalPause).not.toHaveBeenCalled()
+      expect(externalLoad).not.toHaveBeenCalled()
+    } finally {
+      externalMedia.remove()
+    }
+  })
+
+  test('setMediaElement with the same internal element preserves ownership', () => {
+    const host = document.createElement('div')
+    const player = new TestPlayer({})
+    const internalMedia = player.getMediaElement()
+    host.appendChild(internalMedia)
+    internalMedia.setAttribute('src', 'https://example.com/internal.mp3')
+
+    player.replaceMedia(internalMedia)
+
+    expect(internalMedia.parentElement).toBe(host)
+    expect(internalMedia.getAttribute('src')).toBe('https://example.com/internal.mp3')
+
+    player.dispose()
+
+    expect(internalMedia.parentElement).toBeNull()
+    expect(internalMedia.hasAttribute('src')).toBe(false)
+  })
+
+  test('setSrc does not overwrite src on a replacement element swapped in during removeAttribute', () => {
+    const media = createMedia()
+    media.setAttribute('src', 'https://example.com/old.mp3')
+    const replacement = createMedia()
+    replacement.setAttribute('src', 'https://example.com/replacement.mp3')
+
+    const player = new TestPlayer({ media })
+    const origRemoveAttribute = media.removeAttribute.bind(media)
+    media.removeAttribute = jest.fn((name: string) => {
+      origRemoveAttribute(name)
+      player.replaceMedia(replacement)
+    })
+
+    player.setSource('https://example.com/stale.mp3')
+
+    expect(replacement.getAttribute('src')).toBe('https://example.com/replacement.mp3')
+    player.dispose()
+  })
+
   describe('reactive signals', () => {
     test('exposes isPlayingSignal', () => {
       const media = createMedia()
