@@ -72,6 +72,10 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   // first; the playbackRate setter then schedules it again on the new node.
   // `cancel` removes the 'ended' listener and its Scope disposer.
   private scheduledStop: { node: AudioBufferSourceNode; time: number; cancel: () => void } | null = null
+  // A stopAt() target carried through a playback rate of 0, where the stop
+  // can't be scheduled because playback doesn't advance. Scheduled again by the
+  // playbackRate setter once the rate allows it, dropped like scheduledStop.
+  private haltedStopTime: number | null = null
 
   constructor(audioContext?: AudioContext) {
     super()
@@ -112,6 +116,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     // Tear down the stopAt() 'ended' listener, if any is pending
     this.scope.dispose()
     this.scheduledStop = null
+    this.haltedStopTime = null
 
     // Invalidate and abort any in-flight fetch/decode chain
     this.srcGeneration++
@@ -267,6 +272,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     if (this.scheduledStop && this.currentTime < this.scheduledStop.time) {
       this.cancelScheduledStop()
     }
+    this.haltedStopTime = null
     this.playbackPosition = this.currentTime
     this.paused = true
     // Clear onended before stopping to prevent spurious 'ended' event
@@ -303,6 +309,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   private cancelScheduledStop() {
     this.scheduledStop?.cancel()
     this.scheduledStop = null
+    this.haltedStopTime = null
   }
 
   stopAt(timeSeconds: number) {
@@ -363,14 +370,19 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     const wasPlaying = !this.paused
     // The node is replaced below, which would drop a pending stopAt(): the stop
     // belongs to the playback, not to the rate, so it is scheduled again on the new node
-    const stopTime = wasPlaying ? this.scheduledStop?.time : undefined
+    const stopTime = wasPlaying ? (this.scheduledStop?.time ?? this.haltedStopTime) : null
     if (wasPlaying) this._pause()
     this._playbackRate = value
     // _play() starts a new buffer node at the new rate; while paused, the
     // next _play() does
     if (wasPlaying) {
       this._play()
-      if (stopTime !== undefined) this.stopAt(stopTime)
+      if (stopTime != null) {
+        // At a rate of 0 the stop would be infinitely far away, which
+        // AudioBufferSourceNode.stop() rejects: keep it until the rate changes
+        if (value > 0) this.stopAt(stopTime)
+        else this.haltedStopTime = stopTime
+      }
     }
 
     // Like an HTMLMediaElement, report a change of rate: Player's
