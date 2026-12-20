@@ -125,6 +125,14 @@ describe('Decoder', () => {
       expect(Array.from(buffer.getChannelData(0))).toEqual([0, 0, 0.25])
     })
 
+    test('copyToChannel leaves the channel unchanged when the offset is past the end', () => {
+      const buffer = Decoder.createBuffer([[0.25, 0.5]], 1)
+
+      buffer.copyToChannel(Float32Array.from([1]), 0, buffer.length + 1)
+
+      expect(Array.from(buffer.getChannelData(0))).toEqual([0.25, 0.5])
+    })
+
     test('copyFromChannel and copyToChannel throw for a missing channel', () => {
       const buffer = Decoder.createBuffer([[0, 0]], 1)
 
