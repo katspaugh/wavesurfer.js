@@ -277,15 +277,7 @@ class Player {
     }
   }
 
-  public destroy() {
-    // Terminal: the reactive media-event bridge is torn down and not revived.
-    this.pendingTime = null
-    this.srcGeneration++
-    this.mediaScope.dispose()
-
-    // Revoke blob URLs that we created
-    this.revokeSrc()
-
+  private releaseOwnedMedia() {
     if (this.isExternalMedia) return
     this.media.pause()
     this.media.removeAttribute('src')
@@ -295,6 +287,18 @@ class Player {
     this.media.remove()
   }
 
+  public destroy() {
+    // Terminal: the reactive media-event bridge is torn down and not revived.
+    this.pendingTime = null
+    this.srcGeneration++
+    this.mediaScope.dispose()
+
+    // Revoke blob URLs that we created
+    this.revokeSrc()
+
+    this.releaseOwnedMedia()
+  }
+
   /**
    * Swap in a new media element and re-attach the reactive event bridge.
    * @internal
@@ -302,9 +306,18 @@ class Player {
   public setMediaElement(element: HTMLMediaElement) {
     this.pendingTime = null
     this.hasBeenPlayable = false
+    this.srcGeneration++
     // Cleanup reactive event listeners from old media element
     this.mediaScope.dispose()
     this.mediaScope = new Scope()
+
+    if (element !== this.media) {
+      if (!this.isExternalMedia) {
+        this.revokeSrc()
+        this.releaseOwnedMedia()
+      }
+      this.isExternalMedia = true
+    }
 
     // Set new media element
     this.media = element
