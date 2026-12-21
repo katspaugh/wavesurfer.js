@@ -110,6 +110,9 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   const calculateNewZoom = (oldZoom: number, delta: number) => {
     let newZoom
     if (opts.exponentialZooming) {
+      if (startZoom <= 0 || endZoom <= 0) {
+        return Math.min(Math.max(0, oldZoom), opts.maxZoom!)
+      }
       // `iterations: 1` means "reach the target in a single step" — clamp the
       // divisor to 1 instead of dividing by zero (which collapsed the factor
       // to 0/Infinity/NaN).
@@ -136,7 +139,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
     const duration = getZoomDuration()
     // Nothing to zoom before the audio is decoded — bail out WITHOUT
     // preventDefault so the page can still scroll.
-    if (!duration) {
+    if (!duration || container.clientWidth <= 0) {
       return
     }
 
@@ -202,6 +205,10 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
 
       // Store initial pinch distance
       initialPinchDistance = getTouchDistance(e)
+      if (initialPinchDistance <= 0) {
+        isPinching = false
+        return
+      }
 
       // Store initial zoom level
       initialZoom =
@@ -218,7 +225,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   }
 
   const onTouchMove = (e: TouchEvent) => {
-    if (!isPinching || e.touches.length !== 2) {
+    if (!isPinching || e.touches.length !== 2 || initialPinchDistance <= 0) {
       return
     }
     const duration = getZoomDuration()
