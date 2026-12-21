@@ -5,6 +5,13 @@
 import { type BasePluginEvents } from '../base-plugin.js'
 import { definePlugin, type PluginContext } from '../define-plugin.js'
 import { FrameScheduler } from '../frame-scheduler.js'
+import {
+  calculateWaveformLayout,
+  computeCanvasPlan,
+  getPixelRatio,
+  resolveBarDimensions,
+  shouldRenderBars,
+} from '../renderer-utils.js'
 import type WaveSurfer from '../wavesurfer.js'
 import type { WaveSurferOptions } from '../wavesurfer.js'
 
@@ -126,6 +133,66 @@ const DEFAULT_BITS_PER_SECOND = 128000
 const DEFAULT_SCROLLING_WAVEFORM_WINDOW = 5
 const FPS = 100
 
+type BarLayout = {
+  /** How many bars the renderer draws */
+  drawn: number
+  /** How many bars would span the whole waveform. Not a whole number when the waveform ends between two bars. */
+  across: number
+}
+
+/**
+ * The bars the renderer draws for a waveform of `duration` seconds, counted the way it lays them out:
+ * spaced in device pixels, on canvases cut to whole bars. `null` when it draws none.
+ */
+function layOutBars(wavesurfer: WaveSurfer, duration: number): BarLayout | null {
+  const { options } = wavesurfer
+  if (!shouldRenderBars(options)) return null
+  const parentWidth = wavesurfer.getWidth()
+  const { width: totalWidth } = calculateWaveformLayout({
+    duration,
+    minPxPerSec: options.minPxPerSec,
+    parentWidth,
+    fillParent: options.fillParent,
+    pixelRatio: 1,
+  })
+  // A bar with no width set is one device pixel wide, so the bars do not simply scale with the pixel ratio
+  const pixelRatio = getPixelRatio(window.devicePixelRatio)
+  const { barWidth, barGap } = resolveBarDimensions(options, pixelRatio)
+  const spacing = barWidth + barGap || 1
+  let drawn = 0
+  let drawnWidth = 0
+  for (const slot of computeCanvasPlan({ totalWidth, clientWidth: parentWidth, options }).slots) {
+    drawn += Math.round(Math.round(slot.width * pixelRatio) / spacing)
+    drawnWidth += slot.width
+  }
+  if (drawn === 0) return null
+  return { drawn, across: drawnWidth < totalWidth ? (drawn * totalWidth) / drawnWidth : drawn }
+}
+
+/**
+ * One peak per bar for the scrolling waveform. `frames` holds one peak per preview frame, the newest
+ * last, and `frameCount` is how many frames there have been in all. A bar stands for a fixed run of
+ * frames, counted from the very first one, so a peak stays in its bar while the window moves on and
+ * the bars move left whole. The renderer splits the window at fixed places instead: handed a peak per
+ * frame, the frames under each bar change on every frame, and so does the height of the bar.
+ *
+ * The newest frame goes into the last bar the renderer draws. Where the canvas stops short of the end
+ * of the waveform, the peaks run on past that bar with silence: the renderer leaves out the peaks
+ * under the width it does not draw, and those would otherwise be the newest ones.
+ */
+function peaksPerBar(frames: Float32Array, frameCount: number, { drawn, across }: BarLayout): Float32Array {
+  const framesPerBar = frames.length / across
+  const firstFrame = frameCount - frames.length
+  const newestBar = Math.floor((frameCount - 1) / framesPerBar)
+  // Long enough that the peaks under the canvas are exactly the drawn bars
+  const peaks = new Float32Array(across > drawn ? Math.floor(across) + 1 : drawn)
+  for (let i = 0; i < frames.length; i++) {
+    const bar = Math.floor((firstFrame + i) / framesPerBar) - newestBar + drawn - 1
+    if (bar >= 0 && frames[i] > peaks[bar]) peaks[bar] = frames[i]
+  }
+  return peaks
+}
+
 const MIME_TYPES = ['audio/webm', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/mp3']
 const findSupportedMimeType = () => MIME_TYPES.find((mimeType) => MediaRecorder.isTypeSupported(mimeType))
 
@@ -150,6 +217,8 @@ function setupRecord(
   let micRequestId = 0
   let mediaRecorder: MediaRecorder | null = null
   let dataWindow: Float32Array | null = null
+  // How many preview frames the scrolling waveform has taken in so far
+  let scrollingFrameCount = 0
   let isWaveformPaused = false
   let originalOptions: Partial<WaveSurferOptions> | undefined
   let lastStartTime = 0
@@ -283,6 +352,7 @@ function setupRecord(
 
         // Add new peak value at the end
         dataWindow[windowSize - 1] = maxValue
+        scrollingFrameCount++
       } else if (options.continuousWaveform) {
         // Continuous waveform
         if (!dataWindow) {
@@ -324,10 +394,15 @@ function setupRecord(
       // Render the waveform
       const wavesurfer = liveWavesurfer()
       if (wavesurfer) {
-        const peaks = dataWindow
+        let peaks = dataWindow
         // Continuous mode stores one peak per tick; the default preview stores PCM samples.
         const totalDuration = peaks.length / (options.continuousWaveform ? FPS : audioContext.sampleRate)
         const windowDuration = options.scrollingWaveform ? options.scrollingWaveformWindow || 0 : totalDuration
+        if (options.scrollingWaveform) {
+          // With at least as many bars as frames, no bar spans several frames: nothing to regroup
+          const bars = layOutBars(wavesurfer, windowDuration)
+          if (bars && bars.across < peaks.length) peaks = peaksPerBar(peaks, scrollingFrameCount, bars)
+        }
         const cursorTime = isRecording() && options.continuousWaveform ? sampleIdx / FPS : 0
         const afterRender = () => {
           // Re-read: a load() settles asynchronously, possibly after destroy()
