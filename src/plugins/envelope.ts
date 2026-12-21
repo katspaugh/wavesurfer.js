@@ -372,7 +372,7 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
     opts.dragPointStroke = opts.dragPointStroke ?? defaultOptions.dragPointStroke
     opts.dragPointSize = opts.dragPointSize ?? defaultOptions.dragPointSize
 
-    const points: EnvelopePoint[] = options?.points || []
+    const points = (options?.points ?? []).slice().sort((a, b) => a.time - b.time)
     let polyline: Polyline | null = null
     let volume = 1
     let clearEmitPointsTimeout: (() => void) | null = null

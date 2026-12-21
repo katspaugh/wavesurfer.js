@@ -45,6 +45,22 @@ describe('EnvelopePlugin volume interpolation', () => {
     expect(plugin.getCurrentVolume()).toBe(0.6)
   })
 
+  it('interpolates unsorted initial points without reordering the input array', () => {
+    const ws = createWaveSurfer(10)
+    const end = { time: 8, volume: 1 }
+    const start = { time: 2, volume: 0 }
+    const middle = { time: 4, volume: 0.2 }
+    const points = [end, start, middle]
+    const plugin = EnvelopePlugin.create({ points })
+    plugin._init(ws as any)
+
+    ws.emit('timeupdate', 3)
+
+    expect(plugin.getCurrentVolume()).toBe(0.1)
+    expect(plugin.getPoints()).toEqual([start, middle, end])
+    expect(points).toEqual([end, start, middle])
+  })
+
   // A point at the very end of the track makes the synthesized end point coincide with it, so the
   // interpolation divided by a zero time difference. NaN survived the 0..1 clamp and reached
   // setVolume(), where both backends reject it: HTMLMediaElement.volume and AudioParam.value are
