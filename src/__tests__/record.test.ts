@@ -1,5 +1,6 @@
 import RecordPlugin from '../plugins/record.js'
-import WaveSurfer from '../wavesurfer.js'
+import { calculateBarRenderConfig, calculateBarSegments } from '../renderer-utils.js'
+import WaveSurfer, { type WaveSurferOptions } from '../wavesurfer.js'
 import { installMatchMediaStub } from './helpers/match-media.js'
 
 describe('RecordPlugin teardown', () => {
@@ -755,7 +756,10 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
       window.HTMLCanvasElement.prototype.getContext = originalGetContext
     })
 
-    const setUp = (pluginOptions: Parameters<typeof RecordPlugin.create>[0]) => {
+    const setUp = (
+      pluginOptions: Parameters<typeof RecordPlugin.create>[0],
+      wavesurferOptions?: Partial<WaveSurferOptions>,
+    ) => {
       let now = 1_000
       const nowSpy = jest.spyOn(performance, 'now').mockImplementation(() => now)
       let level = 0
@@ -774,7 +778,7 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         return 1
       }) as typeof setInterval)
 
-      const wavesurfer = WaveSurfer.create({ container: document.createElement('div') })
+      const wavesurfer = WaveSurfer.create({ ...wavesurferOptions, container: document.createElement('div') })
       const plugin = wavesurfer.registerPlugin(RecordPlugin.create(pluginOptions))
       const events = { load: 0, decode: 0, ready: 0 }
       wavesurfer.on('load', () => events.load++)
@@ -834,6 +838,62 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         await flushMicrotasks()
         tick(0.6)
         expect(events).toEqual({ load: 2, decode: 2, ready: 2 })
+      } finally {
+        restore()
+      }
+    })
+
+    it('scrolling with bars: a bar keeps its height while it moves across the window', async () => {
+      // The default window: 5 seconds, 500 preview frames
+      const { wavesurfer, plugin, tick, restore } = setUp({ scrollingWaveform: true }, { barWidth: 4, barGap: 4 })
+      // jsdom has no layout: 800 px make 100 bars of 8 px, five frames to a bar
+      const width = 800
+      jest.spyOn(wavesurfer, 'getWidth').mockReturnValue(width)
+      // The heights of the bars the renderer draws for the waveform as it is now
+      const drawnBars = () => {
+        const channelData = [wavesurfer.getDecodedData()!.getChannelData(0)]
+        const config = calculateBarRenderConfig({
+          width,
+          height: 100,
+          length: channelData[0].length,
+          options: wavesurfer.options,
+          pixelRatio: 1,
+        })
+        return calculateBarSegments({
+          ...config,
+          channelData,
+          vScale: 1,
+          canvasHeight: 100,
+          barAlign: undefined,
+        }).map((bar) => bar.height)
+      }
+      // A level that differs from frame to frame, as a microphone's does
+      let seed = 1
+      const level = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+
+      try {
+        await plugin.startMic()
+        tick(level())
+        await flushMicrotasks()
+        // Fill the window
+        for (let i = 0; i < 520; i++) tick(level())
+
+        let previous = drawnBars()
+        let steps = 0
+        for (let i = 0; i < 50; i++) {
+          tick(level())
+          const bars = drawnBars()
+          expect(bars).toHaveLength(100)
+          // Every bar is either where it was or one bar to the left, at the same height.
+          // The newest bar is left out: it grows until its five frames are in.
+          const stayed = bars.slice(0, -1).every((height, k) => height === previous[k])
+          const movedLeft = bars.slice(0, -1).every((height, k) => height === previous[k + 1])
+          expect(stayed || movedLeft).toBe(true)
+          if (!stayed) steps++
+          previous = bars
+        }
+        expect(steps).toBe(10)
+        expect(wavesurfer.getDuration()).toBe(5)
       } finally {
         restore()
       }

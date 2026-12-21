@@ -5,6 +5,7 @@
 import { type BasePluginEvents } from '../base-plugin.js'
 import { definePlugin, type PluginContext } from '../define-plugin.js'
 import { FrameScheduler } from '../frame-scheduler.js'
+import { calculateWaveformLayout, resolveBarDimensions, shouldRenderBars } from '../renderer-utils.js'
 import type WaveSurfer from '../wavesurfer.js'
 import type { WaveSurferOptions } from '../wavesurfer.js'
 
@@ -126,6 +127,43 @@ const DEFAULT_BITS_PER_SECOND = 128000
 const DEFAULT_SCROLLING_WAVEFORM_WINDOW = 5
 const FPS = 100
 
+/**
+ * How many bars the renderer fits into a waveform of `duration` seconds, counting one cut off at the
+ * end. 0 when the waveform is not drawn as bars.
+ */
+function countBars(wavesurfer: WaveSurfer, duration: number): number {
+  const { options } = wavesurfer
+  if (!shouldRenderBars(options)) return 0
+  const { barWidth, barGap } = resolveBarDimensions(options, 1)
+  const { width } = calculateWaveformLayout({
+    duration,
+    minPxPerSec: options.minPxPerSec,
+    parentWidth: wavesurfer.getWidth(),
+    fillParent: options.fillParent,
+    pixelRatio: 1,
+  })
+  return Math.ceil(width / (barWidth + barGap))
+}
+
+/**
+ * One peak per bar for the scrolling waveform. `frames` holds one peak per preview frame, the newest
+ * last, and `frameCount` is how many frames there have been in all. A bar stands for a fixed run of
+ * frames, counted from the very first one, so a peak stays in its bar while the window moves on and
+ * the bars move left whole. The renderer splits the window at fixed places instead: handed a peak per
+ * frame, the frames under each bar change on every frame, and so does the height of the bar.
+ */
+function peaksPerBar(frames: Float32Array, frameCount: number, barCount: number): Float32Array {
+  const framesPerBar = frames.length / barCount
+  const firstFrame = frameCount - frames.length
+  const newestBar = Math.floor((frameCount - 1) / framesPerBar)
+  const peaks = new Float32Array(barCount)
+  for (let i = 0; i < frames.length; i++) {
+    const bar = Math.floor((firstFrame + i) / framesPerBar) - newestBar + barCount - 1
+    if (bar >= 0 && frames[i] > peaks[bar]) peaks[bar] = frames[i]
+  }
+  return peaks
+}
+
 const MIME_TYPES = ['audio/webm', 'audio/wav', 'audio/mpeg', 'audio/mp4', 'audio/mp3']
 const findSupportedMimeType = () => MIME_TYPES.find((mimeType) => MediaRecorder.isTypeSupported(mimeType))
 
@@ -150,6 +188,8 @@ function setupRecord(
   let micRequestId = 0
   let mediaRecorder: MediaRecorder | null = null
   let dataWindow: Float32Array | null = null
+  // How many preview frames the scrolling waveform has taken in so far
+  let scrollingFrameCount = 0
   let isWaveformPaused = false
   let originalOptions: Partial<WaveSurferOptions> | undefined
   let lastStartTime = 0
@@ -283,6 +323,7 @@ function setupRecord(
 
         // Add new peak value at the end
         dataWindow[windowSize - 1] = maxValue
+        scrollingFrameCount++
       } else if (options.continuousWaveform) {
         // Continuous waveform
         if (!dataWindow) {
@@ -324,10 +365,15 @@ function setupRecord(
       // Render the waveform
       const wavesurfer = liveWavesurfer()
       if (wavesurfer) {
-        const peaks = dataWindow
+        let peaks = dataWindow
         // Continuous mode stores one peak per tick; the default preview stores PCM samples.
         const totalDuration = peaks.length / (options.continuousWaveform ? FPS : audioContext.sampleRate)
         const windowDuration = options.scrollingWaveform ? options.scrollingWaveformWindow || 0 : totalDuration
+        if (options.scrollingWaveform) {
+          // With at least as many bars as frames, no bar spans several frames: nothing to regroup
+          const barCount = countBars(wavesurfer, windowDuration)
+          if (barCount > 0 && barCount < peaks.length) peaks = peaksPerBar(peaks, scrollingFrameCount, barCount)
+        }
         const cursorTime = isRecording() && options.continuousWaveform ? sampleIdx / FPS : 0
         const afterRender = () => {
           // Re-read: a load() settles asynchronously, possibly after destroy()
