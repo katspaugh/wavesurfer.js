@@ -1087,7 +1087,10 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     }
 
     const playResult = await this.player.play()
-    if (end != null) {
+    // A pause that lands while play() is still pending aborts it: the promise
+    // then resolves quietly, but nothing is playing, so there is no stop to arm.
+    // Arming it anyway would make a later play() stop at this old end.
+    if (end != null && this.isPlaying()) {
       if (this.webAudioPlayer) {
         this.webAudioPlayer.stopAt(end)
       } else {
