@@ -65,6 +65,10 @@ function createMockAudioContext() {
   }
 }
 
+// An independent mock buffer node (with its own 'ended' dispatch), for tests
+// where a rate change or seek replaces the node
+const nextBufferSource = () => createMockAudioContext()
+
 function createMockBuffer(duration: number) {
   return { duration, numberOfChannels: 1, getChannelData: jest.fn(() => new Float32Array(0)) } as unknown as AudioBuffer
 }
@@ -280,6 +284,62 @@ describe('WebAudioPlayer', () => {
       player.stopAt(5)
 
       expect(bufferSource.stop).toHaveBeenCalledWith(102.5)
+    })
+
+    test('changing the playback rate keeps a pending stopAt on the new node, scaled to the new rate', () => {
+      const { audioContext, dispatchEnded } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+
+      audioContext.currentTime = 100
+      player.play()
+      player.stopAt(5)
+
+      // One second in, the rate doubles: 4 media seconds remain, i.e. 2 real seconds
+      const next = nextBufferSource()
+      ;(audioContext.createBufferSource as jest.Mock).mockReturnValueOnce(next.bufferSource)
+      audioContext.currentTime = 101
+      player.playbackRate = 2
+
+      expect(next.bufferSource.stop).toHaveBeenLastCalledWith(103)
+
+      // The replaced node ending doesn't stop playback
+      dispatchEnded()
+      expect(player.paused).toBe(false)
+
+      // The new node reaches the stop position and ends: playback stops exactly there
+      audioContext.currentTime = 103.02
+      next.dispatchEnded()
+
+      expect(player.paused).toBe(true)
+      expect(player.currentTime).toBe(5)
+    })
+
+    test('a pending stopAt waits out a playback rate of 0', () => {
+      const { audioContext } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+
+      audioContext.currentTime = 100
+      player.play()
+      player.stopAt(5)
+
+      // One second in, playback halts: there is nothing to schedule yet
+      const halted = nextBufferSource()
+      ;(audioContext.createBufferSource as jest.Mock).mockReturnValueOnce(halted.bufferSource)
+      audioContext.currentTime = 101
+      expect(() => {
+        player.playbackRate = 0
+      }).not.toThrow()
+      expect(halted.bufferSource.stop).not.toHaveBeenCalled()
+
+      // Back at normal speed a second later: 4 media seconds still remain
+      const resumed = nextBufferSource()
+      ;(audioContext.createBufferSource as jest.Mock).mockReturnValueOnce(resumed.bufferSource)
+      audioContext.currentTime = 102
+      player.playbackRate = 1
+
+      expect(resumed.bufferSource.stop).toHaveBeenLastCalledWith(106)
     })
 
     test('stopAt reports exactly the stop position after the buffer ends', () => {
