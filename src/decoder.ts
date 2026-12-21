@@ -91,6 +91,8 @@ function createBuffer(channelData: Array<Float32Array | number[]>, duration: num
       const channel = getChannelData(channelNumber)
       const start = Math.max(0, bufferOffset)
       const frameCount = Math.max(0, Math.min(source.length, channel.length - start))
+      // TypedArray.set rejects offsets past the end even for an empty source.
+      if (frameCount === 0) return
       channel.set(source.subarray(0, frameCount), start)
     },
   } as AudioBuffer
