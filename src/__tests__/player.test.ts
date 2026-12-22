@@ -557,6 +557,23 @@ describe('Player', () => {
     player.dispose()
   })
 
+  test('setSrc still sets the new src when setMediaElement reattaches the same element during removeAttribute', () => {
+    const media = createMedia()
+    media.setAttribute('src', 'https://example.com/first.mp3')
+
+    const player = new TestPlayer({ media })
+    const origRemoveAttribute = media.removeAttribute.bind(media)
+    media.removeAttribute = jest.fn((name: string) => {
+      origRemoveAttribute(name)
+      player.replaceMedia(media)
+    })
+
+    player.setSource('https://example.com/second.mp3')
+
+    expect(media.getAttribute('src')).toBe('https://example.com/second.mp3')
+    player.dispose()
+  })
+
   describe('reactive signals', () => {
     test('exposes isPlayingSignal', () => {
       const media = createMedia()
