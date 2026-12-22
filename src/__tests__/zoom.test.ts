@@ -591,5 +591,42 @@ describe('ZoomPlugin', () => {
 
       expect(wavesurfer.zoom).not.toHaveBeenCalled()
     })
+
+    test('ignores pinch moves when the initial two fingers start at the same point', () => {
+      const { container, wavesurfer } = setup()
+
+      container.dispatchEvent(
+        createTouchEvent('touchstart', [
+          [50, 0],
+          [50, 0],
+        ]),
+      )
+      container.dispatchEvent(
+        createTouchEvent('touchmove', [
+          [50, 0],
+          [50, 0],
+        ]),
+      )
+      container.dispatchEvent(
+        createTouchEvent('touchmove', [
+          [40, 0],
+          [60, 0],
+        ]),
+      )
+
+      expect(wavesurfer.zoom).not.toHaveBeenCalled()
+    })
+
+    test('ignores exponential wheel zoom when the container has zero width', () => {
+      const { container, wrapper } = createDom(0)
+      Object.defineProperty(wrapper, 'clientWidth', { configurable: true, value: 0 })
+      const { wavesurfer } = createWaveSurfer(container, wrapper, 10)
+
+      ZoomPlugin.create({ exponentialZooming: true, deltaThreshold: 0 })._init(wavesurfer as any)
+
+      container.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, deltaX: 0 }))
+
+      expect(wavesurfer.zoom).not.toHaveBeenCalled()
+    })
   })
 })
