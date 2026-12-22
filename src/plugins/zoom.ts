@@ -131,6 +131,15 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
     return duration > 0 && Number.isFinite(duration) && ctx.wavesurfer.getDecodedData() ? duration : 0
   }
 
+  // `minPxPerSec` is only a minimum: a waveform that is narrower than the container at that zoom is
+  // stretched to fill it, so measure the zoom it is really drawn at.
+  const getCurrentZoom = (duration: number) => {
+    const { minPxPerSec } = ctx.wavesurfer.options
+    return minPxPerSec * duration > container.clientWidth
+      ? minPxPerSec
+      : ctx.wavesurfer.getWrapper().scrollWidth / duration
+  }
+
   const onWheel = (e: WheelEvent) => {
     if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) {
       return
@@ -155,10 +164,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
 
     // ...and only scroll once we've hit our threshold
     if (opts.deltaThreshold === 0 || Math.abs(accumulatedDelta) >= opts.deltaThreshold) {
-      const oldMinPxPerSec =
-        ctx.wavesurfer.options.minPxPerSec === 0
-          ? ctx.wavesurfer.getWrapper().scrollWidth / duration
-          : ctx.wavesurfer.options.minPxPerSec
+      const oldMinPxPerSec = getCurrentZoom(duration)
       const x = e.clientX - container.getBoundingClientRect().left
       const width = container.clientWidth
       const scrollX = ctx.wavesurfer.getScroll()
@@ -211,10 +217,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
       }
 
       // Store initial zoom level
-      initialZoom =
-        ctx.wavesurfer.options.minPxPerSec === 0
-          ? ctx.wavesurfer.getWrapper().scrollWidth / duration
-          : ctx.wavesurfer.options.minPxPerSec
+      initialZoom = getCurrentZoom(duration)
 
       // Store anchor point for zooming
       const x = getTouchCenterX(e) - container.getBoundingClientRect().left

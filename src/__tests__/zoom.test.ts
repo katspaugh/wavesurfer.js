@@ -255,6 +255,22 @@ describe('ZoomPlugin', () => {
       expect(wavesurfer.zoom).toHaveBeenLastCalledWith(105)
     })
 
+    test('zooms from the drawn zoom when the waveform is stretched to fill the container', () => {
+      const { container, wrapper } = createDom()
+      // At 5 px/s the 10 s waveform would be 50px wide, so it fills the 100px container: 10 px/s.
+      Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, value: 100 })
+      const { wavesurfer } = createWaveSurfer(container, wrapper, 10)
+      wavesurfer.options.minPxPerSec = 5
+
+      ZoomPlugin.create()._init(wavesurfer as any)
+
+      container.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, deltaX: 0, clientX: 50 }))
+
+      // 10 + 20 * 0.5 = 20 px/s, and the 5 s mark in the middle stays under the pointer.
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(20)
+      expect(container.scrollLeft).toBeCloseTo(5 * 20 - 50)
+    })
+
     test('snaps to fit-to-width and resets the scroll when zooming out past the container width', () => {
       const { container, wrapper } = createDom()
       const { wavesurfer } = createWaveSurfer(container, wrapper, 10)
@@ -494,6 +510,28 @@ describe('ZoomPlugin', () => {
 
       // Starting zoom 400 / 10 = 40 px/s, scaled by 30 / 20 = 1.5.
       expect(wavesurfer.zoom).toHaveBeenLastCalledWith(60)
+    })
+
+    test('pinches from the drawn zoom when the waveform is stretched to fill the container', () => {
+      const { container, wrapper, wavesurfer } = setup(5)
+      Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, value: 100 })
+
+      container.dispatchEvent(
+        createTouchEvent('touchstart', [
+          [40, 0],
+          [60, 0],
+        ]),
+      )
+      container.dispatchEvent(
+        createTouchEvent('touchmove', [
+          [30, 0],
+          [70, 0],
+        ]),
+      )
+
+      // Drawn at 100 / 10 = 10 px/s, scaled by 40 / 20 = 2, with the 5 s mark kept under the pinch center.
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(20)
+      expect(container.scrollLeft).toBeCloseTo(5 * 20 - 50)
     })
 
     test('ignores single-finger touches', () => {
