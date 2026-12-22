@@ -484,6 +484,29 @@ describe('WaveSurfer public methods', () => {
     ws.destroy()
   })
 
+  test('does not keep the play(start, end) stop when play() resumes before the aborted play settles', async () => {
+    const ws = createWs()
+    const media = ws.getMediaElement() as HTMLMediaElement & { play: jest.Mock; pause: jest.Mock }
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    let rejectPlay!: (reason: unknown) => void
+    media.play.mockReturnValueOnce(new Promise<void>((_, reject) => (rejectPlay = reject)))
+
+    const aborted = ws.play(1, 5)
+    ws.pause()
+    // Resume right away: the element is playing again before the first play() settles
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    const resumed = ws.play()
+    rejectPlay(new DOMException('The play() request was interrupted by a call to pause()', 'AbortError'))
+    await Promise.all([aborted, resumed])
+
+    media.pause.mockClear()
+    media.currentTime = 6
+    media.dispatchEvent(new Event('timeupdate'))
+
+    expect(media.pause).not.toHaveBeenCalled()
+    ws.destroy()
+  })
+
   test("normalizes a MediaError into a real Error on the 'error' event", () => {
     const ws = createWs()
     const media = ws.getMediaElement()!
