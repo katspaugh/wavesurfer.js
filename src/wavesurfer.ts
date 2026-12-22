@@ -167,6 +167,8 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   private plugins: GenericPlugin[] = []
   private decodedData: AudioBuffer | null = null
   private stopAtPosition: number | null = null
+  /** Bumped by every play() and pause(), so a play() can tell it was superseded */
+  private playRequest = 0
   // The WebAudioPlayer this instance created for backend: 'WebAudio', if any.
   // Owned here (not by Player, which sees it as external media) so destroy()
   // can tear it down -- stopping playback and closing its AudioContext.
@@ -1004,6 +1006,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   /** Pause the audio */
   public pause(): void {
     if (this.isDestroyed) return
+    this.playRequest++
     this.player.pause()
   }
 
@@ -1082,12 +1085,17 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     // that Player.destroy() deliberately leaves untouched (user-supplied
     // elements). Resolve as a no-op, consistent with the other mutators.
     if (this.isDestroyed) return
+    const request = ++this.playRequest
     if (start != null) {
       this.setTime(start)
     }
 
     const playResult = await this.player.play()
-    if (end != null) {
+    // A pause that lands while play() is still pending aborts it: the promise
+    // then resolves quietly, but nothing is playing, so there is no stop to arm.
+    // Arming it anyway would make a later play() stop at this old end, even
+    // when that later play() started before this one settled.
+    if (end != null && request === this.playRequest && this.isPlaying()) {
       if (this.webAudioPlayer) {
         this.webAudioPlayer.stopAt(end)
       } else {

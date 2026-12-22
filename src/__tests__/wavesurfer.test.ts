@@ -280,6 +280,7 @@ describe('WaveSurfer public methods', () => {
 
   test('play sets start and end', async () => {
     const ws = createWs()
+    Object.defineProperty(ws.getMediaElement()!, 'paused', { configurable: true, value: false })
     const spy = jest.spyOn(ws, 'setTime')
     await ws.play(2, 4)
     expect(spy).toHaveBeenCalledWith(2)
@@ -455,6 +456,54 @@ describe('WaveSurfer public methods', () => {
     expect(media.pause).toHaveBeenCalled()
     // Overshoot is clamped back to the requested stop position
     expect(ws.getCurrentTime()).toBe(15)
+    ws.destroy()
+  })
+
+  test('does not keep the play(start, end) stop when the play was aborted by a pause', async () => {
+    const ws = createWs()
+    const media = ws.getMediaElement() as HTMLMediaElement & { play: jest.Mock; pause: jest.Mock }
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    // A play() promise that is still pending, like one waiting for data to arrive
+    let rejectPlay!: (reason: unknown) => void
+    media.play.mockReturnValueOnce(new Promise<void>((_, reject) => (rejectPlay = reject)))
+
+    const playing = ws.play(1, 5)
+    // The user pauses before playback starts: the element fires 'pause' and
+    // then rejects the pending play() promise with an AbortError
+    media.dispatchEvent(new Event('pause'))
+    rejectPlay(new DOMException('The play() request was interrupted by a call to pause()', 'AbortError'))
+    await playing
+
+    // A later plain play() must play on, not stop at the abandoned end
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    await ws.play()
+    media.currentTime = 6
+    media.dispatchEvent(new Event('timeupdate'))
+
+    expect(media.pause).not.toHaveBeenCalled()
+    ws.destroy()
+  })
+
+  test('does not keep the play(start, end) stop when play() resumes before the aborted play settles', async () => {
+    const ws = createWs()
+    const media = ws.getMediaElement() as HTMLMediaElement & { play: jest.Mock; pause: jest.Mock }
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    let rejectPlay!: (reason: unknown) => void
+    media.play.mockReturnValueOnce(new Promise<void>((_, reject) => (rejectPlay = reject)))
+
+    const aborted = ws.play(1, 5)
+    ws.pause()
+    // Resume right away: the element is playing again before the first play() settles
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    const resumed = ws.play()
+    rejectPlay(new DOMException('The play() request was interrupted by a call to pause()', 'AbortError'))
+    await Promise.all([aborted, resumed])
+
+    media.pause.mockClear()
+    media.currentTime = 6
+    media.dispatchEvent(new Event('timeupdate'))
+
+    expect(media.pause).not.toHaveBeenCalled()
     ws.destroy()
   })
 
@@ -1067,7 +1116,9 @@ describe('WebAudio backend composition', () => {
       const ws = WaveSurfer.create({ container: document.createElement('div'), backend: 'WebAudio' })
       const webAudioPlayer = (ws as any).webAudioPlayer
       expect(webAudioPlayer).toBeTruthy()
-      jest.spyOn(webAudioPlayer, 'play').mockResolvedValue(undefined)
+      jest.spyOn(webAudioPlayer, 'play').mockImplementation(async () => {
+        webAudioPlayer.paused = false
+      })
       const stopAtSpy = jest.spyOn(webAudioPlayer, 'stopAt').mockImplementation(() => undefined)
 
       await ws.play(10, 15)
