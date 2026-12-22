@@ -160,6 +160,32 @@ For example:
 You can see which elements you can style in the DOM inspector – they will have a `part` attribute.
 See [this example](https://wavesurfer.xyz/examples/?styling.js) to play around with styling.
 
+### Flexbox containers
+
+If the waveform container is a flex item, set `min-width: 0` so it can shrink to the available width.
+This is especially important for scrollable waveforms (for example, with `minPxPerSec`):
+the default flex-item minimum width can stretch the container to the waveform's width and cause repeated resizing.
+
+```html
+<div class="waveform-row">
+  <div id="waveform"></div>
+</div>
+```
+
+```css
+.waveform-row {
+  display: flex;
+}
+
+#waveform {
+  flex: 1;
+  min-width: 0;
+}
+```
+
+For nested flex layouts, also set `min-width: 0` on each containing flex item that needs to shrink.
+Apply these styles to your layout elements, not to the waveform's Shadow DOM parts.
+
 ## Questions
 
 Have a question about integrating wavesurfer.js on your website? Feel free to ask in our [Discussions forum](https://github.com/wavesurfer-js/wavesurfer.js/discussions/categories/q-a).
