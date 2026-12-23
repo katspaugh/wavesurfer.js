@@ -47,6 +47,8 @@ describe('WaveSurfer Envelope plugin tests', () => {
       const svg = wavesurfer.getWrapper().querySelector('[part="envelope"]')
       const handle = svg.querySelector('ellipse')
       const line = svg.querySelector('polyline')
+      expect(line.points.numberOfItems).to.equal(3) // two endpoints and the surviving handle
+      expect(svg.querySelectorAll('ellipse')).to.have.length(1)
       const bounds = svg.getBoundingClientRect()
       const x = bounds.left + bounds.width / 2
       const y = bounds.top + bounds.height / 2
@@ -57,6 +59,9 @@ describe('WaveSurfer Envelope plugin tests', () => {
 
       expect(second.time).to.be.closeTo(6, 0.02)
       expect(line.points.getItem(1).x).to.equal(handle.cx.baseVal.value)
+      envelope.removePoint(second)
+      expect(line.points.numberOfItems).to.equal(2)
+      expect(svg.querySelectorAll('ellipse')).to.have.length(0)
       wavesurfer.destroy()
     })
   })
