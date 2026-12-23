@@ -129,6 +129,42 @@ export function resolveBarYPosition({
   return halfHeight - topHeight
 }
 
+/**
+ * Splits a channel into the pixels (or bars) it is drawn on, and returns the peak of each
+ * and the position after the last one. A bucket ends at the first sample index where `Math.round(index * scale)` goes past it.
+ */
+function getBucketPeaks(
+  channel: Float32Array | number[],
+  length: number,
+  scale: number,
+): { peaks: Array<{ x: number; max: number }>; endX: number } {
+  const peaks = []
+  let start = 0
+  let x = 0
+
+  while (start < length) {
+    // The division can be off by one sample due to floating-point rounding
+    let end = Math.max(start, Math.min(length, Math.ceil((x + 0.5) / scale)))
+    while (end > start && Math.round((end - 1) * scale) > x) end--
+    while (end < length && Math.round(end * scale) <= x) end++
+
+    const nextX = Math.round(end * scale)
+    if (!(nextX > x)) break
+
+    let max = 0
+    for (let i = start, last = Math.min(end, channel.length); i < last; i++) {
+      const value = Math.abs(channel[i])
+      if (value > max) max = value
+    }
+    peaks.push({ x, max })
+
+    start = end
+    x = nextX
+  }
+
+  return { peaks, endX: x }
+}
+
 export function calculateBarSegments({
   channelData,
   barIndexScale,
@@ -154,52 +190,34 @@ export function calculateBarSegments({
   const bottomChannel = channelData[1] || topChannel
   const length = topChannel.length
 
-  const segments: BarSegment[] = []
+  const top = getBucketPeaks(topChannel, length, barIndexScale)
+  const bottom = bottomChannel === topChannel ? top : getBucketPeaks(bottomChannel, length, barIndexScale)
 
-  let prevX = 0
-  let maxTop = 0
-  let maxBottom = 0
+  return top.peaks.map(({ x, max }, index) => {
+    const { topHeight, totalHeight } = calculateBarHeights({
+      maxTop: max,
+      maxBottom: bottom.peaks[index].max,
+      halfHeight,
+      vScale,
+      barMinHeight,
+      barAlign,
+    })
 
-  for (let i = 0; i <= length; i++) {
-    const x = Math.round(i * barIndexScale)
+    const y = resolveBarYPosition({
+      barAlign,
+      halfHeight,
+      topHeight,
+      totalHeight,
+      canvasHeight,
+    })
 
-    if (x > prevX) {
-      const { topHeight, totalHeight } = calculateBarHeights({
-        maxTop,
-        maxBottom,
-        halfHeight,
-        vScale,
-        barMinHeight,
-        barAlign,
-      })
-
-      const y = resolveBarYPosition({
-        barAlign,
-        halfHeight,
-        topHeight,
-        totalHeight,
-        canvasHeight,
-      })
-
-      segments.push({
-        x: prevX * barSpacing,
-        y,
-        width: barWidth,
-        height: totalHeight,
-      })
-
-      prevX = x
-      maxTop = 0
-      maxBottom = 0
+    return {
+      x: x * barSpacing,
+      y,
+      width: barWidth,
+      height: totalHeight,
     }
-
-    const magnitudeTop = Math.abs(topChannel[i] || 0)
-    const magnitudeBottom = Math.abs(bottomChannel[i] || 0)
-    if (magnitudeTop > maxTop) maxTop = magnitudeTop
-    if (magnitudeBottom > maxBottom) maxBottom = magnitudeBottom
-  }
-
-  return segments
+  })
 }
 
 export function getRelativePointerPosition(rect: DOMRect, clientX: number, clientY: number): [number, number] {
@@ -477,34 +495,21 @@ export function calculateLinePaths({
   const halfHeight = height / 2
   const primaryChannel = channelData[0] || []
   const secondaryChannel = channelData[1] || primaryChannel
-  const channels = [primaryChannel, secondaryChannel]
+  const getPeaks = (channel: Float32Array | number[]) =>
+    getBucketPeaks(channel, channel.length, channel.length ? width / channel.length : 0)
+  const primary = getPeaks(primaryChannel)
+  const secondary = secondaryChannel === primaryChannel ? primary : getPeaks(secondaryChannel)
 
-  return channels.map((channel, index) => {
-    const length = channel.length
-    const hScale = length ? width / length : 0
-    const baseY = halfHeight
+  return [primary, secondary].map(({ peaks, endX }, index) => {
     const direction = index === 0 ? -1 : 1
+    const path: LinePath = [{ x: 0, y: halfHeight }]
 
-    const path: LinePath = [{ x: 0, y: baseY }]
-    let prevX = 0
-    let max = 0
+    peaks.forEach(({ x, max }) => {
+      const heightDelta = Math.round(max * halfHeight * vScale) || 1
+      path.push({ x, y: halfHeight + heightDelta * direction })
+    })
 
-    for (let i = 0; i <= length; i++) {
-      const x = Math.round(i * hScale)
-
-      if (x > prevX) {
-        const heightDelta = Math.round(max * halfHeight * vScale) || 1
-        const y = baseY + heightDelta * direction
-        path.push({ x: prevX, y })
-        prevX = x
-        max = 0
-      }
-
-      const value = Math.abs(channel[i] || 0)
-      if (value > max) max = value
-    }
-
-    path.push({ x: prevX, y: baseY })
+    path.push({ x: endX, y: halfHeight })
 
     return path
   })
