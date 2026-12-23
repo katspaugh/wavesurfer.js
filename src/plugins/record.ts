@@ -271,6 +271,40 @@ function setupRecord(
     }
   }
 
+  const overrideHostOptions = () => {
+    const hostWavesurfer = liveWavesurfer()
+    if (!hostWavesurfer) return
+    // Snapshot only the keys this session overrides (below, and minPxPerSec
+    // in the continuous-mode render callback), so the restore on stop
+    // neither reverts options the app changed meanwhile nor re-applies
+    // load-time options (peaks, duration, audioRate...) that setOptions()
+    // acts on.
+    // Keys are written even when their value is undefined, so the restore
+    // also clears a value the session set on a previously unset key.
+    if (!originalOptions) {
+      const hostOptions = hostWavesurfer.options
+      const snapshot: Partial<WaveSurferOptions> = { interact: hostOptions.interact }
+      if (options.scrollingWaveform) {
+        snapshot.cursorWidth = hostOptions.cursorWidth
+        snapshot.normalize = hostOptions.normalize
+        snapshot.maxPeak = hostOptions.maxPeak
+      }
+      // Only overridden when unset (see drawWaveform)
+      if (options.continuousWaveform && !hostOptions.minPxPerSec) {
+        snapshot.minPxPerSec = hostOptions.minPxPerSec
+      }
+      originalOptions = snapshot
+    }
+
+    hostWavesurfer.options.interact = false
+    if (options.scrollingWaveform) {
+      hostWavesurfer.options.cursorWidth = 0
+      // Use fixed max peak in scrolling mode to prevent "dancing" waveform
+      hostWavesurfer.options.normalize = true
+      hostWavesurfer.options.maxPeak = 1
+    }
+  }
+
   const renderMicStream = (micMediaStream: MediaStream): MicStream => {
     const audioContext = new AudioContext()
     const source = audioContext.createMediaStreamSource(micMediaStream)
@@ -289,38 +323,7 @@ function setupRecord(
     // Whether the next frame must go through a real load() (see drawWaveform)
     let needsLoad = true
 
-    const hostWavesurfer = liveWavesurfer()
-    if (hostWavesurfer) {
-      // Snapshot only the keys this session overrides (below, and minPxPerSec
-      // in the continuous-mode render callback), so the restore on stop
-      // neither reverts options the app changed meanwhile nor re-applies
-      // load-time options (peaks, duration, audioRate...) that setOptions()
-      // acts on.
-      // Keys are written even when their value is undefined, so the restore
-      // also clears a value the session set on a previously unset key.
-      if (!originalOptions) {
-        const hostOptions = hostWavesurfer.options
-        const snapshot: Partial<WaveSurferOptions> = { interact: hostOptions.interact }
-        if (options.scrollingWaveform) {
-          snapshot.cursorWidth = hostOptions.cursorWidth
-          snapshot.normalize = hostOptions.normalize
-          snapshot.maxPeak = hostOptions.maxPeak
-        }
-        // Only overridden when unset (see drawWaveform)
-        if (options.continuousWaveform && !hostOptions.minPxPerSec) {
-          snapshot.minPxPerSec = hostOptions.minPxPerSec
-        }
-        originalOptions = snapshot
-      }
-
-      hostWavesurfer.options.interact = false
-      if (options.scrollingWaveform) {
-        hostWavesurfer.options.cursorWidth = 0
-        // Use fixed max peak in scrolling mode to prevent "dancing" waveform
-        hostWavesurfer.options.normalize = true
-        hostWavesurfer.options.maxPeak = 1
-      }
-    }
+    overrideHostOptions()
 
     const drawWaveform = () => {
       if (isWaveformPaused) return
@@ -415,7 +418,7 @@ function setupRecord(
           const current = liveWavesurfer()
           if (current && !current.options.minPxPerSec) {
             current.setOptions({
-              minPxPerSec: current.getWidth() / current.getDuration(),
+              minPxPerSec: current.getWidth() / windowDuration,
             })
           }
         }
@@ -630,6 +633,9 @@ function setupRecord(
       // would never be revoked.
       if (ctx.scope.disposed) return
 
+      // The pause event is queued: the recording may have resumed or stopped since
+      if (ev === 'record-pause' && recorder.state !== 'paused') return
+
       if (options.renderRecordedAudio) {
         applyOriginalOptionsIfNeeded()
         // Revoke previous blob URL before creating a new one
@@ -685,6 +691,8 @@ function setupRecord(
 
   const resumeRecording = () => {
     if (isPaused()) {
+      // Rendering the paused recording restored the host options
+      if (micStream && !originalOptions) overrideHostOptions()
       isWaveformPaused = false
       mediaRecorder?.resume()
       lastStartTime = performance.now()
