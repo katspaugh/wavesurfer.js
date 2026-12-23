@@ -620,7 +620,9 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     // sizes, so only maxLength can be enforced mid-drag; minLength is enforced
     // when the creation drag ends (see enableDragSelection).
     const creationValid = isRegionCreating && length <= this.maxLength
-    if (newStart <= newEnd && (resizeValid || creationValid)) {
+    // Moving keeps the length, so minLength and maxLength don't apply (and a rounding error can't block the move)
+    const isMoving = !side
+    if (newStart <= newEnd && (isMoving || resizeValid || creationValid)) {
       this.start = newStart
       this.end = newEnd
 
