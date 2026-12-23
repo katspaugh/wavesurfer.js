@@ -271,7 +271,8 @@ class Polyline {
     const circle = this.createCircle(x, y)
     const { points } = svg.querySelector('polyline') as SVGPolylineElement
     const newIndex = Array.from(points).findIndex((point) => point.x >= x)
-    points.insertItemBefore(newPoint, Math.max(newIndex, 1))
+    // The first and last points are the ends of the line, a point past the end of the track goes before the last one
+    points.insertItemBefore(newPoint, newIndex === -1 ? points.numberOfItems - 1 : Math.max(newIndex, 1))
 
     this.polyPoints.set(refPoint, { polyPoint: newPoint, circle })
 
