@@ -633,3 +633,52 @@ describe('calculateGlobalPeak', () => {
     expect(calculateGlobalPeak([])).toBe(0)
   })
 })
+
+describe('waveform peaks', () => {
+  const bars = {
+    barSpacing: 3,
+    barWidth: 2,
+    halfHeight: 64,
+    vScale: 1,
+    canvasHeight: 128,
+    barAlign: undefined,
+    barMinHeight: 0,
+  }
+
+  it.each([1, 7, 29, 136, 137, 300])('assigns every sample to the pixel it rounds to at width %d', (width) => {
+    const channel = Float32Array.from({ length: 137 }, (_, i) => (i % 19 === 0 ? NaN : Math.sin(i * 0.37)))
+    const peaks = new Map<number, number>()
+    let x = 0
+    for (let i = 0; i <= channel.length; i++) {
+      const nextX = Math.round(i * (width / channel.length))
+      if (nextX > x) {
+        peaks.set(x, peaks.get(x) ?? 0)
+        x = nextX
+      }
+      if (i < channel.length) peaks.set(x, Math.max(peaks.get(x) ?? 0, Math.abs(channel[i] || 0)))
+    }
+    peaks.delete(x)
+    const expected = [...peaks].map(([x, max]) => ({ x, y: 64 - (Math.round(max * 64) || 1) }))
+
+    const [path] = calculateLinePaths({ channelData: [channel], width, height: 128, vScale: 1 })
+    expect(path.slice(1, -1)).toEqual(expected)
+    expect(path[path.length - 1]).toEqual({ x: width, y: 64 })
+  })
+
+  it('reads no sample of a mono channel twice', () => {
+    let reads = 0
+    const channel = new Proxy(Array<number>(4000).fill(0.5), {
+      get(target, prop) {
+        if (typeof prop === 'string' && /^\d+$/.test(prop)) reads++
+        return Reflect.get(target, prop)
+      },
+    })
+
+    calculateLinePaths({ channelData: [channel], width: 100, height: 128, vScale: 1 })
+    expect(reads).toBeLessThanOrEqual(4000)
+
+    reads = 0
+    calculateBarSegments({ channelData: [channel], barIndexScale: 100 / 3 / 4000, ...bars })
+    expect(reads).toBeLessThanOrEqual(4000)
+  })
+})
