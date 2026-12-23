@@ -101,6 +101,15 @@ const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>(
   // Get reactive state
   const { duration } = ctx.state
 
+  // On a zoomed waveform, the wrapper extends past the visible area, so the label
+  // has to flip at the edge of what is scrolled into view.
+  const isLabelOnLeft = (posX: number, labelWidth: number, width: number): boolean => {
+    const visibleLeft = ctx.wavesurfer.getScroll()
+    if (opts.labelPreferLeft) return posX - labelWidth > visibleLeft
+    const visibleRight = Math.min(width, visibleLeft + ctx.wavesurfer.getWidth())
+    return posX + labelWidth > visibleRight
+  }
+
   let lastPointerPosition: { clientX: number; clientY: number } | null = null
   let isPointerOverWaveform = false
 
@@ -141,7 +150,7 @@ const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>(
       const dur = ctx.wavesurfer.getDuration()
       label.textContent = opts.formatTimeCallback(dur * relX)
       const labelWidth = label.offsetWidth
-      const transformCondition = opts.labelPreferLeft ? posX - labelWidth > 0 : posX + labelWidth > width
+      const transformCondition = isLabelOnLeft(posX, labelWidth, width)
       label.style.transform = transformCondition ? `translateX(-${labelWidth + lineWidthPx}px)` : ''
 
       // Emit a hover event with the relative X position
@@ -181,7 +190,7 @@ const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>(
       const dur = ctx.wavesurfer.getDuration()
       label.textContent = opts.formatTimeCallback(dur * relX)
       const labelWidth = label.offsetWidth
-      const transformCondition = opts.labelPreferLeft ? posX - labelWidth > 0 : posX + labelWidth > width
+      const transformCondition = isLabelOnLeft(posX, labelWidth, width)
       label.style.transform = transformCondition ? `translateX(-${labelWidth + lineWidthPx}px)` : ''
     }
   }

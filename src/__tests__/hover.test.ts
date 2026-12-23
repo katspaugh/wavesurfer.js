@@ -20,8 +20,33 @@ const createWaveSurfer = (container: HTMLElement, durationValue: number) => {
       getDuration: jest.fn(() => duration.value),
       getState: jest.fn(() => ({ duration })),
       getWrapper: jest.fn(() => container),
+      getScroll: jest.fn(() => 0),
+      getWidth: jest.fn(() => 100),
     },
   }
+}
+
+// A 1000px wide waveform zoomed in a 200px wide container, scrolled to 300px:
+// only the pixels from 300 to 500 are visible. The label is 40px wide.
+const createZoomedWaveSurfer = (container: HTMLElement) => {
+  const { wavesurfer } = createWaveSurfer(container, 10)
+  let scrollLeft = 300
+  Object.defineProperty(container, 'getBoundingClientRect', {
+    value: () => ({ left: -scrollLeft, width: 1000 }),
+  })
+  wavesurfer.getScroll.mockImplementation(() => scrollLeft)
+  wavesurfer.getWidth.mockReturnValue(200)
+  const scrollTo = (value: number) => {
+    scrollLeft = value
+    wavesurfer.emit('scroll')
+  }
+  return { wavesurfer, scrollTo }
+}
+
+const getLabel = (container: HTMLElement) => {
+  const label = container.querySelector<HTMLElement>('[part="hover-label"]')!
+  Object.defineProperty(label, 'offsetWidth', { value: 40 })
+  return label
 }
 
 describe('HoverPlugin', () => {
@@ -130,5 +155,60 @@ describe('HoverPlugin', () => {
     const remove = jest.spyOn(hover, 'removeEventListener')
     plugin.destroy()
     expect(remove.mock.calls.filter(([type]) => type === 'transitionend')).toHaveLength(1)
+  })
+
+  test('moves the label to the left at the visible right edge of a zoomed waveform', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createZoomedWaveSurfer(container)
+    const plugin = HoverPlugin.create()
+    plugin._init(wavesurfer as any)
+    const label = getLabel(container)
+
+    // 100px of visible waveform to the right of the pointer: the label fits
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 100 }))
+    expect(label.style.transform).toBe('')
+
+    // Only 20px left before the visible right edge
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 180 }))
+    expect(label.style.transform).toBe('translateX(-41px)')
+  })
+
+  test('moves the label to the right at the visible left edge with labelPreferLeft', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createZoomedWaveSurfer(container)
+    const plugin = HoverPlugin.create({ labelPreferLeft: true })
+    plugin._init(wavesurfer as any)
+    const label = getLabel(container)
+
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 100 }))
+    expect(label.style.transform).toBe('translateX(-41px)')
+
+    // Only 20px left before the visible left edge
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 20 }))
+    expect(label.style.transform).toBe('')
+  })
+
+  test('keeps the label visible when the waveform scrolls under a still pointer', () => {
+    const container = document.createElement('div')
+    const { wavesurfer, scrollTo } = createZoomedWaveSurfer(container)
+    const plugin = HoverPlugin.create()
+    plugin._init(wavesurfer as any)
+    const label = getLabel(container)
+
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 180 }))
+    scrollTo(400)
+    expect(label.style.transform).toBe('translateX(-41px)')
+  })
+
+  test('still moves the label at the end of a waveform that is narrower than its container', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createWaveSurfer(container, 10)
+    wavesurfer.getWidth.mockReturnValue(500)
+    const plugin = HoverPlugin.create()
+    plugin._init(wavesurfer as any)
+    const label = getLabel(container)
+
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 80 }))
+    expect(label.style.transform).toBe('translateX(-41px)')
   })
 })
