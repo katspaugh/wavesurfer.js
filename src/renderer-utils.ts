@@ -144,7 +144,7 @@ function getBucketPeaks(
 
   while (start < length) {
     // The division can be off by one sample due to floating-point rounding
-    let end = Math.min(length, Math.ceil((x + 0.5) / scale))
+    let end = Math.max(start, Math.min(length, Math.ceil((x + 0.5) / scale)))
     while (end > start && Math.round((end - 1) * scale) > x) end--
     while (end < length && Math.round(end * scale) <= x) end++
 

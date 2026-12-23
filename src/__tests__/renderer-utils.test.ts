@@ -665,6 +665,11 @@ describe('waveform peaks', () => {
     expect(path[path.length - 1]).toEqual({ x: width, y: 64 })
   })
 
+  it('draws no bars when a negative barGap makes the scale negative', () => {
+    const channel = new Float32Array(100).fill(0.5)
+    expect(calculateBarSegments({ channelData: [channel], barIndexScale: -0.5, ...bars })).toEqual([])
+  })
+
   it('reads no sample of a mono channel twice', () => {
     let reads = 0
     const channel = new Proxy(Array<number>(4000).fill(0.5), {
