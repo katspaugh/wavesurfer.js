@@ -306,12 +306,12 @@ class Player {
   public setMediaElement(element: HTMLMediaElement) {
     this.pendingTime = null
     this.hasBeenPlayable = false
-    this.srcGeneration++
     // Cleanup reactive event listeners from old media element
     this.mediaScope.dispose()
     this.mediaScope = new Scope()
 
     if (element !== this.media) {
+      this.srcGeneration++
       if (!this.isExternalMedia) {
         this.revokeSrc()
         this.releaseOwnedMedia()
