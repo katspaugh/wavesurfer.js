@@ -136,6 +136,31 @@ describe('RegionsPlugin', () => {
     plugin.destroy()
   })
 
+  test('resizing from a handle does not also drag the region when drag is enabled', () => {
+    jest.mocked(window.matchMedia).mockReturnValue({ matches: true } as MediaQueryList)
+    const wavesurfer = createWaveSurfer(10, 1000)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const container = wavesurfer.getWrapper().querySelector<HTMLElement>('[part="regions-container"]')!
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 1000 })
+    mockRect(container, { left: 0, top: 0, width: 1000, height: 100 })
+    const region = plugin.addRegion({ start: 2, end: 6, drag: true, resize: true })
+    jest.runOnlyPendingTimers()
+    const rightHandle = region.element!.querySelector<HTMLElement>('[part~="region-handle-right"]')!
+
+    const startTime = Date.now()
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(startTime)
+    rightHandle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 600 }))
+    nowSpy.mockReturnValue(startTime + 150)
+    window.dispatchEvent(new MouseEvent('pointermove', { cancelable: false, clientX: 620 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 620 }))
+    nowSpy.mockRestore()
+
+    expect(region.start).toBeCloseTo(2)
+    expect(region.end).toBeCloseTo(6.2)
+    plugin.destroy()
+  })
+
   test('re-renders a lazily detached region when setOptions moves it into view', () => {
     const wavesurfer = createWaveSurfer()
     const plugin = RegionsPlugin.create()
