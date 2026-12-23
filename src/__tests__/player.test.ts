@@ -1,4 +1,5 @@
 import Player from '../player.js'
+import WebAudioPlayer from '../webaudio.js'
 
 class TestPlayer extends Player {
   public setSource(url: string) {
@@ -477,6 +478,84 @@ describe('Player', () => {
     // playbackRate listener must have been torn down with mediaScope.
     media.dispatchEvent(new Event('canplay'))
     expect(playbackRate).toBe(1)
+  })
+
+  // jsdom does not run the media load algorithm, which resets the rate when a source is set
+  const createLoadingMedia = () => {
+    const media = createMedia()
+    Object.defineProperty(media, 'src', {
+      configurable: true,
+      get: () => media.getAttribute('src') ?? '',
+      set: (value: string) => {
+        media.setAttribute('src', value)
+        media.playbackRate = media.defaultPlaybackRate
+      },
+    })
+    return media
+  }
+
+  test('setPlaybackRate is kept when the source changes', () => {
+    const media = createLoadingMedia()
+    const player = new TestPlayer({ media })
+
+    player.setPlaybackRate(2)
+    player.setSource('https://example.com/first.mp3')
+    expect(player.getPlaybackRate()).toBe(2)
+
+    player.setPlaybackRate(0.5)
+    player.setSource('https://example.com/second.mp3')
+    expect(player.getPlaybackRate()).toBe(0.5)
+    expect(player.playbackRateSignal.value).toBe(0.5)
+    player.dispose()
+  })
+
+  test('the playbackRate option is kept when the source changes', () => {
+    const media = createLoadingMedia()
+    const player = new TestPlayer({ media, playbackRate: 1.5 })
+
+    player.setSource('https://example.com/first.mp3')
+    media.dispatchEvent(new Event('canplay'))
+    expect(player.getPlaybackRate()).toBe(1.5)
+
+    player.setSource('https://example.com/second.mp3')
+    media.dispatchEvent(new Event('canplay'))
+    expect(player.getPlaybackRate()).toBe(1.5)
+    player.dispose()
+  })
+
+  test('the playbackRate option does not overwrite a rate set before canplay', () => {
+    const media = createLoadingMedia()
+    const player = new TestPlayer({ media, playbackRate: 1.5 })
+
+    player.setPlaybackRate(2)
+    player.setSource('https://example.com/first.mp3')
+    media.dispatchEvent(new Event('canplay'))
+
+    expect(player.getPlaybackRate()).toBe(2)
+    player.dispose()
+  })
+
+  test('the playbackRate option does not overwrite a rate set before canplay with WebAudio', () => {
+    const gainNode = { connect: jest.fn(), gain: { value: 1 } }
+    const media = new WebAudioPlayer({ createGain: () => gainNode, destination: {} } as unknown as AudioContext)
+    const player = new Player({ media, playbackRate: 1.5 })
+
+    player.setPlaybackRate(2)
+    ;(media as any).emit('canplay')
+
+    expect(player.getPlaybackRate()).toBe(2)
+    player.destroy()
+  })
+
+  test('a new source starts at the defaultPlaybackRate that the app chose for its media', () => {
+    const media = createLoadingMedia()
+    media.defaultPlaybackRate = 1.25
+    const player = new TestPlayer({ media })
+
+    player.setSource('https://example.com/first.mp3')
+
+    expect(player.getPlaybackRate()).toBe(1.25)
+    player.dispose()
   })
 
   test('setSinkId uses media method', async () => {
