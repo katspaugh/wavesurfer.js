@@ -246,8 +246,9 @@ class Polyline {
     if (!item) return
     const { polyPoint, circle } = item
     const { points } = this.svg.querySelector('polyline') as SVGPolylineElement
-    const index = Array.from(points).findIndex((p) => p.x === polyPoint.x && p.y === polyPoint.y)
-    points.removeItem(index)
+    // A different handle (or the fixed endpoint) can share these coordinates.
+    const index = Array.from(points).indexOf(polyPoint)
+    if (index >= 0) points.removeItem(index)
     circle.remove()
     this.polyPoints.delete(point)
 

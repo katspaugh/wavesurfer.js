@@ -221,6 +221,33 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.destroy()
   })
 
+  it('keeps the remaining envelope point attached when two handles overlap', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 100 } as DOMRect)
+
+    const first = { time: 5, volume: 0.5 }
+    const second = { time: 5, volume: 0.5 }
+    plugin.addPoint(first)
+    plugin.addPoint(second)
+    plugin.removePoint(first)
+
+    const circle = svg.querySelector('ellipse') as SVGEllipseElement
+    const line = svg.querySelector('polyline') as SVGPolylineElement
+    circle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 60, clientY: 50 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 60, clientY: 50 }))
+
+    expect(second.time).toBe(6)
+    expect(line.points.getItem(1).x).toBe(60)
+    plugin.destroy()
+  })
+
   it('converts line dragging from screen pixels to SVG coordinates after zoom', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create({ points: [], dragLine: true })
