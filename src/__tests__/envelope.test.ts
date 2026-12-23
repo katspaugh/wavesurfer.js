@@ -221,6 +221,36 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.destroy()
   })
 
+  it('keeps the volume between 0 and 1 when a handle is dragged over the edge', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create({ points: [] })
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 100 } as DOMRect)
+    Object.defineProperty(svg, 'clientWidth', { value: 100 })
+    Object.defineProperty(svg, 'clientHeight', { value: 100 })
+
+    const point = { time: 5, volume: 0.5 }
+    plugin.addPoint(point)
+    const circle = svg.querySelector('ellipse') as SVGEllipseElement
+    const drag = (fromY: number, toY: number) => {
+      circle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: fromY, bubbles: true }))
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 50, clientY: toY }))
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 50, clientY: toY }))
+    }
+
+    // The handle radius is 5, so 4 units over the edge doesn't remove the point
+    drag(50, -4)
+    expect(point.volume).toBe(1)
+    drag(-4, 104)
+    expect(point.volume).toBe(0)
+    expect(plugin.getPoints()).toHaveLength(1)
+    plugin.destroy()
+  })
+
   it('converts line dragging from screen pixels to SVG coordinates after zoom', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create({ points: [], dragLine: true })

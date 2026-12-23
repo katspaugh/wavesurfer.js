@@ -433,7 +433,8 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
         onPointMove: (point, relativeX, relativeY) => {
           const duration = ctx.wavesurfer?.getDuration() || 0
           point.time = relativeX * duration
-          point.volume = 1 - relativeY
+          // A handle can go over the edge by its radius before the point is removed
+          point.volume = Math.min(1, Math.max(0, 1 - relativeY))
 
           emitPoints()
         },
