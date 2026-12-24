@@ -300,6 +300,27 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.destroy()
   })
 
+  // Decoded audio is often a little shorter than its nominal duration, so a fade-out can end past it
+  it('keeps points past the end of the track at the end of the line', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg)
+
+    plugin.setPoints([
+      { time: 2, volume: 1 },
+      { time: 8, volume: 1 },
+      { time: 10.2, volume: 0.5 },
+      { time: 10.4, volume: 0 },
+    ])
+
+    const line = Array.from((svg.querySelector('polyline') as SVGPolylineElement).points)
+    expect(line.map((point) => Math.round(point.x))).toEqual([0, 20, 80, 102, 104, 100])
+    plugin.destroy()
+  })
+
   // Post-destroy contract (matches core WaveSurfer): public mutators silently
   // no-op after destroy instead of still mutating closure state.
   it('makes public mutators silent no-ops after destroy', () => {
