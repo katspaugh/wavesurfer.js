@@ -1408,3 +1408,100 @@ describe('replacePeaks (internal live-preview render path)', () => {
     }
   })
 })
+
+describe('dragToSeek: { seekOnDragEnd: true }', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+  })
+
+  afterEach(() => {
+    jest.useRealTimers()
+  })
+
+  const createDragged = (dragToSeek: any = { seekOnDragEnd: true }, playing = true) => {
+    const ws = createWs({ dragToSeek })
+    const media = ws.getMediaElement()!
+    Object.defineProperty(media, 'paused', { configurable: true, value: !playing })
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    media.currentTime = 10
+    const setTime = jest.spyOn(ws, 'setTime')
+    const renderer = getRenderer()
+    const drag = (type: 'start' | 'move' | 'end', relativeX: number) =>
+      renderer.dragEventsSignal.set({ type, relativeX })
+    return { ws, media, setTime, renderer, drag }
+  }
+
+  test.each([true, false])('seeks once, when the drag ends (playing: %s)', (playing) => {
+    const { ws, setTime, renderer, drag } = createDragged(undefined, playing)
+    const timeOnDragEnd: number[] = []
+    ws.on('dragend', () => timeOnDragEnd.push(ws.getCurrentTime()))
+
+    drag('start', 0.1)
+    drag('move', 0.2)
+    drag('move', 0.3)
+    jest.advanceTimersByTime(1000)
+    expect(renderer.renderProgress).toHaveBeenLastCalledWith(0.3)
+    expect(setTime).not.toHaveBeenCalled()
+
+    drag('end', 0.3)
+    jest.advanceTimersByTime(1000)
+    expect(setTime.mock.calls).toEqual([[30]])
+    expect(timeOnDragEnd).toEqual([30])
+  })
+
+  test('playback does not move the cursor during the drag', () => {
+    const { ws, media, renderer, drag } = createDragged()
+    const onTimeupdate = jest.fn()
+    ws.on('timeupdate', onTimeupdate)
+
+    drag('start', 0.1)
+    drag('move', 0.5)
+    renderer.renderProgress.mockClear()
+    media.currentTime = 11
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(onTimeupdate).toHaveBeenCalledWith(11)
+    expect(renderer.renderProgress).not.toHaveBeenCalled()
+
+    drag('end', 0.5)
+    expect(renderer.renderProgress).toHaveBeenLastCalledWith(0.5, true)
+    media.currentTime = 51
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(renderer.renderProgress).toHaveBeenLastCalledWith(0.51, true)
+  })
+
+  test('the cursor follows playback again when dragToSeek is turned off during a drag', () => {
+    const { ws, media, setTime, renderer, drag } = createDragged()
+
+    drag('start', 0.1)
+    drag('move', 0.5)
+    ws.setOptions({ dragToSeek: false })
+    media.dispatchEvent(new Event('timeupdate'))
+
+    expect(renderer.renderProgress).toHaveBeenLastCalledWith(0.1, true)
+    expect(setTime).not.toHaveBeenCalled()
+  })
+
+  test('does not seek on a drag end when interact is off', () => {
+    const { ws, setTime, drag } = createDragged()
+    ws.toggleInteraction(false)
+
+    drag('start', 0.1)
+    drag('move', 0.5)
+    drag('end', 0.5)
+
+    expect(setTime).not.toHaveBeenCalled()
+  })
+
+  test.each([true, { debounceTime: 50 }])('dragToSeek: %j still seeks during the drag', (dragToSeek) => {
+    const { setTime, drag } = createDragged(dragToSeek)
+
+    drag('start', 0.1)
+    drag('move', 0.2)
+    jest.advanceTimersByTime(0)
+    drag('move', 0.3)
+    jest.advanceTimersByTime(0)
+    drag('end', 0.3)
+
+    expect(setTime.mock.calls).toEqual([[20], [30]])
+  })
+})
