@@ -221,6 +221,63 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.destroy()
   })
 
+  it('keeps the remaining envelope point attached when two handles overlap', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 100 } as DOMRect)
+
+    const first = { time: 5, volume: 0.5 }
+    const second = { time: 5, volume: 0.5 }
+    plugin.addPoint(first)
+    plugin.addPoint(second)
+    plugin.removePoint(first)
+
+    const circle = svg.querySelector('ellipse') as SVGEllipseElement
+    const line = svg.querySelector('polyline') as SVGPolylineElement
+    expect(svg.querySelectorAll('ellipse')).toHaveLength(1)
+    expect(line.points.numberOfItems).toBe(3)
+    circle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 60, clientY: 50 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 60, clientY: 50 }))
+
+    expect(second.time).toBe(6)
+    expect(line.points.getItem(1).x).toBe(60)
+    plugin.removePoint(second)
+    expect(line.points.numberOfItems).toBe(2)
+    expect(svg.querySelectorAll('ellipse')).toHaveLength(0)
+    plugin.destroy()
+  })
+
+  it('retains the fixed endpoints when handles are removed out of insertion order', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    const line = svg.querySelector('polyline') as SVGPolylineElement
+    const end = { time: 10, volume: 0 }
+    const middle = { time: 5, volume: 0.5 }
+    const start = { time: 0, volume: 0 }
+
+    for (const point of [end, middle, start]) plugin.addPoint(point)
+    plugin.removePoint(start)
+    plugin.removePoint(end)
+    expect(Array.from(line.points, (p) => [p.x, p.y])).toEqual([
+      [0, 100],
+      [50, 50],
+      [100, 100],
+    ])
+    plugin.removePoint(middle)
+    expect(line.points.numberOfItems).toBe(2)
+    plugin.destroy()
+  })
+
   it('converts line dragging from screen pixels to SVG coordinates after zoom', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create({ points: [], dragLine: true })

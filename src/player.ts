@@ -29,6 +29,8 @@ class Player {
   // WebKit can discard or corrupt a seek made before the media can play.
   private pendingTime: number | null = null
   private hasBeenPlayable = false
+  // The playbackRate option waits for the first canplay, unless setPlaybackRate() is called before that.
+  private pendingRate: number | null = null
   // Player has no separate "root" scope of its own -- mediaScope IS its whole
   // ownership tree: everything Player owns is a media-event bridge that is
   // torn down (and, on setMediaElement, rebuilt) together.
@@ -95,6 +97,7 @@ class Player {
     // Speed
     const { playbackRate } = options
     if (playbackRate != null) {
+      this.pendingRate = playbackRate
       // Registered on mediaScope like every other media listener: with an
       // external media element that never fires 'canplay', an unregistered
       // one-shot listener would survive destroy().
@@ -102,7 +105,7 @@ class Player {
         this.onMediaEvent(
           'canplay',
           () => {
-            this.media.playbackRate = playbackRate
+            if (this.pendingRate != null) this.media.playbackRate = this.pendingRate
           },
           { once: true },
         ),
@@ -269,10 +272,16 @@ class Player {
     }
 
     if (newSrc || url) {
+      const { playbackRate } = this.media
       try {
         this.media.src = newSrc
       } catch {
         this.media.src = url
+      }
+      // A new source resets the rate to defaultPlaybackRate. Undo that, unless the app chose its own default.
+      // WebAudioPlayer has no defaultPlaybackRate and keeps its rate.
+      if (this.media.defaultPlaybackRate === 1) {
+        this.media.playbackRate = playbackRate
       }
     }
   }
@@ -428,6 +437,7 @@ class Player {
       this.media.preservesPitch = preservePitch
     }
     this.media.playbackRate = rate
+    this.pendingRate = null
   }
 
   /**

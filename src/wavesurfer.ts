@@ -749,7 +749,11 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       if (loadScope.disposed) return this.bailedLoadOutcome(loadScope)
 
       // Set the mediaelement source
+      const previousTime = this.getCurrentTime()
       this.player.setSrc(url, blob)
+      // The new source rewinds the media. The 'timeupdate' event for that can't move the cursor, because
+      // the duration is still unknown. Only if it did rewind, so that a scrolled waveform otherwise stays put
+      if (previousTime !== 0 && this.getCurrentTime() === 0) this.renderer.renderProgress(0)
 
       // Wait for the audio duration
       const audioDuration = await new Promise<number>((resolve) => {
