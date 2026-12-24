@@ -378,8 +378,10 @@ class Player {
     // NaN), so only clamp when a finite duration is known. Under the old
     // inheritance this was masked by virtual dispatch: `this.getDuration()`
     // resolved to WaveSurfer's override with its decoded-duration fallback.
+    // WebAudioPlayer reports 0 instead of NaN until its audio has loaded.
     const duration = this.getDuration()
-    const currentTime = Number.isFinite(duration) ? Math.max(0, Math.min(time, duration)) : Math.max(0, time)
+    const currentTime =
+      Number.isFinite(duration) && duration > 0 ? Math.max(0, Math.min(time, duration)) : Math.max(0, time)
     if (this.isReady()) {
       this.hasBeenPlayable = true
     } else if (!this.hasBeenPlayable) {

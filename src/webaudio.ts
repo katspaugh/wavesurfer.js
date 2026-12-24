@@ -57,6 +57,9 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   private buffer: AudioBuffer | null = null
   public currentSrc = ''
   public paused = true
+  // Like an HTMLMediaElement, play() before the audio has loaded waits for it:
+  // `paused` is already false, but the buffer node is only started on 'canplay'
+  private waiting = false
   public crossOrigin: string | null = null
   public seeking = false
   public autoplay = false
@@ -72,9 +75,9 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   // first; the playbackRate setter then schedules it again on the new node.
   // `cancel` removes the 'ended' listener and its Scope disposer.
   private scheduledStop: { node: AudioBufferSourceNode; time: number; cancel: () => void } | null = null
-  // A stopAt() target carried through a playback rate of 0, where the stop
-  // can't be scheduled because playback doesn't advance. Scheduled again by the
-  // playbackRate setter once the rate allows it, dropped like scheduledStop.
+  // A stopAt() target carried through a playback rate of 0 or a wait for the
+  // audio to load, where the stop can't be scheduled because playback doesn't
+  // advance. Scheduled by playUntil() once it does, dropped like scheduledStop.
   private haltedStopTime: number | null = null
 
   constructor(audioContext?: AudioContext) {
@@ -117,6 +120,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this.scope.dispose()
     this.scheduledStop = null
     this.haltedStopTime = null
+    this.waiting = false
 
     // Invalidate and abort any in-flight fetch/decode chain
     this.srcGeneration++
@@ -162,14 +166,16 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     // Like HTMLMediaElement, a new source stops playback and rewinds (but emits
     // 'pause', so listeners don't stay "playing"). A pending stopAt() is dropped,
     // or its late 'ended' would move the position back to the old stop time.
-    const wasPlaying = !this.paused
+    // A play() that came before the first source goes on waiting for this one.
+    const wasPlaying = !this.paused && !(this.waiting && !this.currentSrc && value)
     if (wasPlaying) this._pause()
-    this.cancelScheduledStop()
+    if (!this.waiting) this.cancelScheduledStop()
     const rewound = this.playbackPosition !== 0
     this.playbackPosition = 0
 
     this.currentSrc = value
     this._duration = undefined
+    this.buffer = null
     // A new load starts with a clean slate, like HTMLMediaElement.error
     this.error = null
 
@@ -187,7 +193,6 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     if (generation !== this.srcGeneration) return
 
     if (!value) {
-      this.buffer = null
       this.emit('emptied')
       return
     }
@@ -214,20 +219,39 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
         this.emit('loadedmetadata')
         this.emit('canplay')
 
-        if (this.autoplay) this.play()
+        if (this.waiting) {
+          const stopTime = this.haltedStopTime
+          this.waiting = false
+          this.paused = true
+          this.playUntil(stopTime)
+        } else if (this.autoplay) {
+          this.play()
+        }
       })
       .catch((err) => {
         if (generation !== this.srcGeneration) return // stale request lost the race
         // Emit error for proper error handling
         console.error('WebAudioPlayer load error:', err)
-        this.error = err instanceof Error ? err : new Error(String(err))
-        this.emit('error', this.error)
+        const error = err instanceof Error ? err : new Error(String(err))
+        this.error = error
+        // Nothing is left to wait for
+        if (this.waiting) this.pause()
+        if (generation !== this.srcGeneration) return
+        this.emit('error', error)
       })
   }
 
   private _play() {
     if (!this.paused) return
     this.paused = false
+
+    // Without a source there is nothing to wait for if the duration is known:
+    // the position then advances silently (e.g. a waveform drawn from peaks only)
+    // After a failed load there is nothing to wait for either
+    if (!this.buffer && !this.error && (this.currentSrc || !this.duration)) {
+      this.waiting = true
+      return
+    }
 
     // Clean up old buffer node completely before creating new one
     if (this.bufferNode) {
@@ -259,6 +283,16 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     }
   }
 
+  /** Start playing, and stop at the given time if there is one */
+  private playUntil(stopTime: number | null) {
+    this._play()
+    if (stopTime == null) return
+    // At a rate of 0 the stop would be infinitely far away, which
+    // AudioBufferSourceNode.stop() rejects: keep it until the rate changes
+    if (this._playbackRate > 0) this.stopAt(stopTime)
+    else this.haltedStopTime = stopTime
+  }
+
   private _pause() {
     // Stopping the node below fires 'ended' on it, which a pending stopAt()
     // would otherwise mistake for its own scheduled stop and use to clamp the
@@ -275,6 +309,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this.haltedStopTime = null
     this.playbackPosition = this.currentTime
     this.paused = true
+    this.waiting = false
     // Clear onended before stopping to prevent spurious 'ended' event
     if (this.bufferNode) {
       this.bufferNode.onended = null
@@ -313,6 +348,12 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   }
 
   stopAt(timeSeconds: number) {
+    if (this.waiting) {
+      this.cancelScheduledStop()
+      this.haltedStopTime = timeSeconds
+      return
+    }
+
     const currentBufferNode = this.bufferNode
     if (!currentBufferNode) return
 
@@ -367,7 +408,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   }
   set playbackRate(value) {
     const changed = value !== this._playbackRate
-    const wasPlaying = !this.paused
+    const wasPlaying = !this.paused && !this.waiting
     // The node is replaced below, which would drop a pending stopAt(): the stop
     // belongs to the playback, not to the rate, so it is scheduled again on the new node
     const stopTime = wasPlaying ? (this.scheduledStop?.time ?? this.haltedStopTime) : null
@@ -375,15 +416,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this._playbackRate = value
     // _play() starts a new buffer node at the new rate; while paused, the
     // next _play() does
-    if (wasPlaying) {
-      this._play()
-      if (stopTime != null) {
-        // At a rate of 0 the stop would be infinitely far away, which
-        // AudioBufferSourceNode.stop() rejects: keep it until the rate changes
-        if (value > 0) this.stopAt(stopTime)
-        else this.haltedStopTime = stopTime
-      }
-    }
+    if (wasPlaying) this.playUntil(stopTime)
 
     // Like an HTMLMediaElement, report a change of rate: Player's
     // playback-rate state is only updated from this event
@@ -391,14 +424,16 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   }
 
   get currentTime() {
-    return this.paused
+    return this.paused || this.waiting
       ? this.playbackPosition
       : this.playbackPosition + (this.audioContext.currentTime - this.playStartTime) * this._playbackRate
   }
   set currentTime(value) {
-    const wasPlaying = !this.paused
+    const wasPlaying = !this.paused && !this.waiting
 
     if (wasPlaying) this._pause()
+    // A seek drops a pending stop, also one that waits for the audio
+    else if (this.waiting) this.cancelScheduledStop()
     this.playbackPosition = value
     if (wasPlaying) this._play()
 

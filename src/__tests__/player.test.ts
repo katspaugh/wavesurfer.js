@@ -793,6 +793,15 @@ describe('setTime before metadata', () => {
     player.destroy()
   })
 
+  test('keeps the requested time while a WebAudioPlayer reports a duration of 0', () => {
+    const media = { currentTime: 0, duration: 0, addEventListener: jest.fn(), removeEventListener: jest.fn() }
+    const player = new Player({ media: media as unknown as HTMLMediaElement })
+
+    player.setTime(10)
+
+    expect(player.getCurrentTime()).toBe(10)
+  })
+
   test('still clamps against a known finite duration', () => {
     const media = document.createElement('audio')
     Object.defineProperty(media, 'duration', { configurable: true, value: 5 })
