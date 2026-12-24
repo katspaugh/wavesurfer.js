@@ -552,6 +552,45 @@ describe('Region length constraints during drag-creation', () => {
   })
 })
 
+describe('Region length constraints during dragging', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+    installMatchMediaStub()
+  })
+
+  afterEach(() => {
+    jest.runOnlyPendingTimers()
+    jest.useRealTimers()
+    document.body.innerHTML = ''
+    jest.clearAllMocks()
+  })
+
+  test.each([
+    ['as long as minLength and maxLength', { start: 2, end: 5, minLength: 3, maxLength: 3 }],
+    ['shorter than minLength', { start: 2, end: 3, minLength: 2 }],
+    ['longer than maxLength', { start: 2, end: 5, maxLength: 2 }],
+  ])('keeps a region that is %s under the pointer', (_, options) => {
+    const wavesurfer = createWaveSurfer(10)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const container = wavesurfer.getWrapper().querySelector<HTMLElement>('[part="regions-container"]')!
+    mockRect(container, { left: 0, top: 0, width: 100, height: 100 })
+
+    const region = plugin.addRegion(options)
+    jest.runOnlyPendingTimers()
+
+    // Drag to the right by 40px in small steps: 4s at width 100 / duration 10
+    region.element!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 25 }))
+    for (let x = 29; x <= 65; x += 4) {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, cancelable: true }))
+    }
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 65 }))
+
+    expect(region.start).toBeCloseTo(options.start + 4)
+    expect(region.end).toBeCloseTo(options.end + 4)
+  })
+})
+
 describe('Region setOptions shape changes', () => {
   beforeEach(() => {
     jest.useFakeTimers()
