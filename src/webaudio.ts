@@ -232,8 +232,12 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
         if (generation !== this.srcGeneration) return // stale request lost the race
         // Emit error for proper error handling
         console.error('WebAudioPlayer load error:', err)
-        this.error = err instanceof Error ? err : new Error(String(err))
-        this.emit('error', this.error)
+        const error = err instanceof Error ? err : new Error(String(err))
+        this.error = error
+        // Nothing is left to wait for
+        if (this.waiting) this.pause()
+        if (generation !== this.srcGeneration) return
+        this.emit('error', error)
       })
   }
 
@@ -243,7 +247,8 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
 
     // Without a source there is nothing to wait for if the duration is known:
     // the position then advances silently (e.g. a waveform drawn from peaks only)
-    if (!this.buffer && (this.currentSrc || !this.duration)) {
+    // After a failed load there is nothing to wait for either
+    if (!this.buffer && !this.error && (this.currentSrc || !this.duration)) {
       this.waiting = true
       return
     }
@@ -427,6 +432,8 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     const wasPlaying = !this.paused && !this.waiting
 
     if (wasPlaying) this._pause()
+    // A seek drops a pending stop, also one that waits for the audio
+    else if (this.waiting) this.cancelScheduledStop()
     this.playbackPosition = value
     if (wasPlaying) this._play()
 

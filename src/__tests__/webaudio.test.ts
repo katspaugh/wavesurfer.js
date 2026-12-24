@@ -786,8 +786,8 @@ describe('play() before the audio has loaded', () => {
     const { player, bufferSource } = createPlayer()
     player.src = 'http://x/a.mp3'
     player.play()
-    player.stopAt(20)
     player.currentTime = 10
+    player.stopAt(20)
     player.playbackRate = 2
     await loaded()
 
@@ -795,6 +795,66 @@ describe('play() before the audio has loaded', () => {
     expect(bufferSource.start).toHaveBeenCalledWith(0, 10)
     // 10 seconds of media at double speed
     expect(bufferSource.stop).toHaveBeenCalledWith(5)
+  })
+
+  test('drops the stop time when seeking while waiting', async () => {
+    const { player, bufferSource } = createPlayer()
+    player.src = 'http://x/a.mp3'
+    player.play()
+    player.stopAt(20)
+    player.currentTime = 25
+    await loaded()
+
+    expect(bufferSource.start).toHaveBeenCalledWith(0, 25)
+    expect(bufferSource.stop).not.toHaveBeenCalled()
+  })
+
+  describe('when the load fails', () => {
+    beforeEach(() => jest.spyOn(console, 'error').mockImplementation(() => undefined))
+    afterEach(() => jest.restoreAllMocks())
+
+    test.each(['fetch', 'decode'])('pauses after a %s error', async (step) => {
+      const { player, audioContext, events } = createPlayer()
+      if (step === 'fetch') (global.fetch as jest.Mock).mockRejectedValue(new Error('offline'))
+      else (audioContext.decodeAudioData as jest.Mock).mockRejectedValue(new Error('bad data'))
+      const onError = jest.fn()
+      player.on('error', onError)
+      player.src = 'http://x/a.mp3'
+      player.play()
+      await loaded()
+
+      expect(player.paused).toBe(true)
+      expect(events).toEqual(['play', 'pause'])
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    test('does not wait again on the next play()', async () => {
+      const { player, bufferSource } = createPlayer()
+      ;(global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'))
+      player.src = 'http://x/a.mp3'
+      await loaded()
+      player.play()
+      ;(bufferSource.onended as () => void)()
+
+      expect(player.paused).toBe(true)
+    })
+
+    test('plays a source that a pause listener sets instead', async () => {
+      const { player, bufferSource } = createPlayer()
+      ;(global.fetch as jest.Mock).mockRejectedValueOnce(new Error('offline'))
+      const onError = jest.fn()
+      player.on('error', onError)
+      player.once('pause', () => {
+        player.src = 'http://x/b.mp3'
+        player.play()
+      })
+      player.src = 'http://x/a.mp3'
+      player.play()
+      await loaded()
+
+      expect(bufferSource.start).toHaveBeenCalledTimes(1)
+      expect(onError).not.toHaveBeenCalled()
+    })
   })
 
   test('does not play the previous source while the next one loads', async () => {
