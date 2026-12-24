@@ -503,6 +503,10 @@ function setupRecord(
       throw new DOMException('The microphone request was cancelled', 'AbortError')
     }
 
+    // A preview can start without startRecording(), even after record-end paused the previous one.
+    isWaveformPaused = false
+    dataWindow = null
+    scrollingFrameCount = 0
     const newMicStream = renderMicStream(newStream)
     micStream = newMicStream
     unsubscribeRecordEnd = host.onceRecordEnd(newMicStream.onEnd)

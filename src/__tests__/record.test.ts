@@ -915,6 +915,33 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         await flushMicrotasks()
         tick(0.6)
         expect(events).toEqual({ load: 2, decode: 2, ready: 2 })
+        // Switching microphones should leave the previous input's peaks behind.
+        const channel = wavesurfer.getDecodedData()!.getChannelData(0)
+        expect(channel.slice(0, -2).every((v) => v === 0)).toBe(true)
+      } finally {
+        restore()
+      }
+    })
+
+    it('draws a fresh mic preview after a recording ends without starting another recording', async () => {
+      const { wavesurfer, plugin, events, tick, restore } = setUp({
+        scrollingWaveform: true,
+        renderRecordedAudio: false,
+      })
+      try {
+        await plugin.startRecording()
+        tick(0.75)
+        await flushMicrotasks()
+        plugin.stopRecording()
+        await flushMicrotasks()
+
+        await plugin.startMic()
+        tick(0.25)
+        await flushMicrotasks()
+        expect(events.ready).toBe(2)
+        const channel = wavesurfer.getDecodedData()!.getChannelData(0)
+        expect(channel[channel.length - 1]).toBe(0.25)
+        expect(Math.max(...channel)).toBe(0.25)
       } finally {
         restore()
       }
