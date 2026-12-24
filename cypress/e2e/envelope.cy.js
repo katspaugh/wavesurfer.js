@@ -26,6 +26,46 @@ describe('WaveSurfer Envelope plugin tests', () => {
     })
   })
 
+  it('keeps the envelope line attached to a handle after removing an overlapping point', () => {
+    cy.visit('cypress/e2e/index.html')
+    cy.window().then(async (win) => {
+      const envelope = win.Envelope.create()
+      const wavesurfer = win.WaveSurfer.create({
+        container: id,
+        duration: 10,
+        peaks: [[0, 1, -1, 0]],
+        plugins: [envelope],
+      })
+      await new Promise((resolve) => wavesurfer.once('ready', resolve))
+
+      const first = { time: 5, volume: 0.5 }
+      const second = { time: 5, volume: 0.5 }
+      envelope.addPoint(first)
+      envelope.addPoint(second)
+      envelope.removePoint(first)
+
+      const svg = wavesurfer.getWrapper().querySelector('[part="envelope"]')
+      const handle = svg.querySelector('ellipse')
+      const line = svg.querySelector('polyline')
+      expect(line.points.numberOfItems).to.equal(3) // two endpoints and the surviving handle
+      expect(svg.querySelectorAll('ellipse')).to.have.length(1)
+      const bounds = svg.getBoundingClientRect()
+      const x = bounds.left + bounds.width / 2
+      const y = bounds.top + bounds.height / 2
+      const toX = x + bounds.width / 10
+      handle.dispatchEvent(new win.PointerEvent('pointerdown', { clientX: x, clientY: y, bubbles: true }))
+      win.dispatchEvent(new win.PointerEvent('pointermove', { clientX: toX, clientY: y }))
+      win.dispatchEvent(new win.PointerEvent('pointerup', { clientX: toX, clientY: y }))
+
+      expect(second.time).to.be.closeTo(6, 0.02)
+      expect(line.points.getItem(1).x).to.equal(handle.cx.baseVal.value)
+      envelope.removePoint(second)
+      expect(line.points.numberOfItems).to.equal(2)
+      expect(svg.querySelectorAll('ellipse')).to.have.length(0)
+      wavesurfer.destroy()
+    })
+  })
+
   it('should render an envelope', () => {
     cy.visit('cypress/e2e/index.html')
     cy.window().then((win) => {

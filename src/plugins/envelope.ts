@@ -55,13 +55,8 @@ type PolylineCallbacks = {
 class Polyline {
   private svg: SVGSVGElement
   private options: Options
-  private polyPoints: Map<
-    EnvelopePoint,
-    {
-      polyPoint: SVGPoint
-      circle: SVGEllipseElement
-    }
-  >
+  // Interior vertices in SVG list order; the first and last SVG vertices are fixed endpoints.
+  private handles: { point: EnvelopePoint; circle: SVGEllipseElement }[] = []
   private pointCleanups = new Map<EnvelopePoint, () => void>()
   // Owns every constructor-registered teardown: the dblclick/touch listeners
   // and long-press timer below, plus (when dragLine is on) the polyline
@@ -77,7 +72,6 @@ class Polyline {
     private callbacks: PolylineCallbacks,
   ) {
     this.options = options
-    this.polyPoints = new Map()
 
     const width = wrapper.clientWidth
     const height = wrapper.clientHeight
@@ -242,14 +236,12 @@ class Polyline {
   }
 
   removePolyPoint(point: EnvelopePoint) {
-    const item = this.polyPoints.get(point)
-    if (!item) return
-    const { polyPoint, circle } = item
+    const index = this.handles.findIndex((handle) => handle.point === point)
+    if (index < 0) return
     const { points } = this.svg.querySelector('polyline') as SVGPolylineElement
-    const index = Array.from(points).findIndex((p) => p.x === polyPoint.x && p.y === polyPoint.y)
-    points.removeItem(index)
-    circle.remove()
-    this.polyPoints.delete(point)
+    points.removeItem(index + 1)
+    const [handle] = this.handles.splice(index, 1)
+    handle.circle.remove()
 
     const cleanup = this.pointCleanups.get(point)
     if (cleanup) {
@@ -271,9 +263,9 @@ class Polyline {
     const circle = this.createCircle(x, y)
     const { points } = svg.querySelector('polyline') as SVGPolylineElement
     const newIndex = Array.from(points).findIndex((point) => point.x >= x)
-    points.insertItemBefore(newPoint, Math.max(newIndex, 1))
-
-    this.polyPoints.set(refPoint, { polyPoint: newPoint, circle })
+    const svgIndex = Math.max(newIndex, 1)
+    points.insertItemBefore(newPoint, svgIndex)
+    this.handles.splice(svgIndex - 1, 0, { point: refPoint, circle })
 
     const cleanup = this.makeDraggable(circle, (dx, dy) => {
       const newX = newPoint.x + dx
@@ -340,7 +332,7 @@ class Polyline {
     this.pointCleanups.forEach((cleanup) => cleanup())
     this.pointCleanups.clear()
 
-    this.polyPoints.clear()
+    this.handles.length = 0
     this.svg.remove()
   }
 }
