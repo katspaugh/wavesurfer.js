@@ -996,9 +996,12 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   public setTime(time: number) {
     if (this.isDestroyed) return
     this.stopAtPosition = null
-    this.player.setTime(time)
-    this.updateProgress(time)
-    this.emit('timeupdate', time)
+    // The media can't go past the ends of the track: keep the cursor and the event from doing so too
+    const duration = this.getDuration()
+    const newTime = Math.max(0, duration > 0 ? Math.min(time, duration) : time)
+    this.player.setTime(newTime)
+    this.updateProgress(newTime)
+    this.emit('timeupdate', newTime)
   }
 
   /** Seek to a ratio of audio as [0..1] (0 = beginning, 1 = end) */
