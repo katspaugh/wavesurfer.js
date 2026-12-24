@@ -435,7 +435,10 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     // A seek drops a pending stop, also one that waits for the audio
     else if (this.waiting) this.cancelScheduledStop()
     this.playbackPosition = value
-    if (wasPlaying) this._play()
+    // Like an HTMLMediaElement, seeking to the end finishes the playback;
+    // _play() would start over from the beginning
+    const finished = wasPlaying && this.duration > 0 && value >= this.duration
+    if (wasPlaying && !finished) this._play()
 
     // Seeks in a buffer player are instantaneous, so 'seeked' follows
     // 'seeking' immediately. Without it, Player's seeking-state bridge
@@ -443,6 +446,12 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this.emit('seeking')
     this.emit('seeked')
     this.emit('timeupdate')
+
+    // Unless a listener above has started playing again
+    if (finished && this.paused) {
+      this.emit('pause')
+      this.emit('ended')
+    }
   }
 
   get duration() {

@@ -943,6 +943,50 @@ describe('seeking events', () => {
     // cleared only on 'seeked') would stick to true forever.
     expect(events).toEqual(['seeking', 'seeked', 'timeupdate'])
   })
+
+  const createPlayer = () => {
+    const { audioContext, bufferSource } = createMockAudioContext()
+    const player = new WebAudioPlayer(audioContext)
+    ;(player as any).buffer = createMockBuffer(10)
+    const events: string[] = []
+    player.on('seeking', () => events.push('seeking'))
+    player.on('pause', () => events.push('pause'))
+    player.on('ended', () => events.push('ended'))
+    return { player, bufferSource, events }
+  }
+
+  test('seeking to the end while playing finishes the playback instead of starting over', () => {
+    const { player, bufferSource, events } = createPlayer()
+    player.play()
+
+    player.currentTime = 10
+
+    expect(player.paused).toBe(true)
+    expect(player.currentTime).toBe(10)
+    expect(bufferSource.start).toHaveBeenCalledTimes(1)
+    expect(events).toEqual(['seeking', 'pause', 'ended'])
+  })
+
+  test('seeking to the end while paused does not finish the playback', () => {
+    const { player, events } = createPlayer()
+
+    player.currentTime = 10
+
+    expect(player.currentTime).toBe(10)
+    expect(events).toEqual(['seeking'])
+  })
+
+  test('does not finish the playback when a listener plays again after a seek to the end', () => {
+    const { player, events } = createPlayer()
+    player.play()
+    player.once('seeked', () => player.play())
+
+    player.currentTime = 10
+
+    expect(player.paused).toBe(false)
+    expect(player.currentTime).toBe(0)
+    expect(events).toEqual(['seeking'])
+  })
 })
 
 describe('rate and mute events', () => {
