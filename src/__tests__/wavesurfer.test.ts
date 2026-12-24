@@ -211,6 +211,34 @@ describe('WaveSurfer public methods', () => {
     expect(spy).toHaveBeenCalledWith('', blob, undefined, undefined)
   })
 
+  test('load moves the cursor back to the start with the new track', async () => {
+    const ws = createWs()
+    await ws.load('a.mp3', [[0, 1]], 100)
+    ws.setTime(50)
+    expect(getRenderer().renderProgress).toHaveBeenLastCalledWith(0.5, false)
+
+    await ws.load('b.mp3', [[0, 1]], 100)
+    expect(getRenderer().renderProgress).toHaveBeenLastCalledWith(0)
+  })
+
+  test('load moves the cursor back to the start when another load replaces it before it is drawn', async () => {
+    const ws = createWs()
+    await ws.load('a.mp3', [[0, 1]], 100)
+    ws.setTime(50)
+
+    const replaced = ws.load('b.mp3', [[0, 1]], 100)
+    await ws.load('c.mp3', [[0, 1]], 100)
+    await expect(replaced).rejects.toMatchObject({ name: 'AbortError' })
+    expect(getRenderer().renderProgress).toHaveBeenLastCalledWith(0)
+  })
+
+  test('load does not render the progress, which can scroll, when the position has not changed', async () => {
+    const ws = createWs()
+    await ws.load('a.mp3', [[0, 1]], 100)
+    await ws.load('b.mp3', [[0, 1]], 100)
+    expect(getRenderer().renderProgress).not.toHaveBeenCalled()
+  })
+
   test('zoom requires decoded data', () => {
     const ws = createWs()
     expect(() => ws.zoom(10)).toThrow()
