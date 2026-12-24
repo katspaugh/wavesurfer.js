@@ -223,7 +223,8 @@ class Player {
    * @internal
    */
   public getSrc() {
-    return this.media.currentSrc || this.media.src || ''
+    // currentSrc outlives the source: our own element still reports it after setSrc('') unloaded it
+    return (this.isExternalMedia && this.media.currentSrc) || this.media.src || ''
   }
 
   private revokeSrc() {
@@ -269,6 +270,13 @@ class Player {
       this.media.removeAttribute('src')
       // The WebAudio backend emits events here: a listener may have set another source or destroyed the player
       if (generation !== this.srcGeneration) return
+      // With no new source to replace it, the previous one would stay loaded and playable.
+      // An element that the app supplied is left alone, as in destroy().
+      if (!newSrc && !this.isExternalMedia) {
+        this.media.load()
+        // load() drops the 'pause' event that is still queued if the audio was playing until now
+        if (this._isPlaying.value) this.media.dispatchEvent(new Event('pause'))
+      }
     }
 
     if (newSrc || url) {
