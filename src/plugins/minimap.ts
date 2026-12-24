@@ -303,7 +303,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
     ctx.scope.add(
       ctx.wavesurfer.on('timeupdate', (currentTime: number) => {
-        if (isMainDragSeekPending && seeksOnDragEnd(ctx.wavesurfer.options.dragToSeek)) return
+        if (isMainDragSeekPending) return
         syncMinimapPosition(currentTime)
       }),
     )
@@ -331,6 +331,8 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
     ctx.scope.add(
       ctx.wavesurfer.on('redraw', () => {
+        // Turning dragToSeek off drops a drag in progress without a 'dragend'
+        if (!seeksOnDragEnd(ctx.wavesurfer.options.dragToSeek)) isMainDragSeekPending = false
         updateOverlay()
       }),
     )

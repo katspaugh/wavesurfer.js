@@ -588,6 +588,24 @@ describe('MinimapPlugin', () => {
       mainWaveSurfer.emit('timeupdate', 16)
       expect(miniWaveSurfer.setTime).toHaveBeenLastCalledWith(16)
     })
+
+    test('follows the main waveform again after dragToSeek was turned off and on during a drag', async () => {
+      const miniWaveSurfer = createMiniWaveSurfer()
+      const mainWaveSurfer = createMainWaveSurfer({ seekOnDragEnd: true })
+      createMock.mockReturnValue(miniWaveSurfer)
+      MinimapPlugin.create({})._init(mainWaveSurfer as any)
+      await Promise.resolve()
+
+      mainWaveSurfer.emit('drag', 0.5)
+      // setOptions() redraws. The dropped drag never emits 'dragend'.
+      mainWaveSurfer.options.dragToSeek = false
+      mainWaveSurfer.emit('redraw')
+      mainWaveSurfer.options.dragToSeek = { seekOnDragEnd: true }
+      mainWaveSurfer.emit('redraw')
+      mainWaveSurfer.emit('timeupdate', 13)
+
+      expect(miniWaveSurfer.setTime).toHaveBeenLastCalledWith(13)
+    })
   })
 
   describe('overlay', () => {
