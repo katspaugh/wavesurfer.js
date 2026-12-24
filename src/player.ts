@@ -265,6 +265,8 @@ class Player {
       this._ownBlobUrl = newSrc
     }
 
+    const { playbackRate } = this.media
+
     // Reset the media element, otherwise it keeps the previous source
     if (prevSrc) {
       this.media.removeAttribute('src')
@@ -274,23 +276,29 @@ class Player {
       // An element that the app supplied is left alone, as in destroy().
       if (!newSrc && !this.isExternalMedia) {
         this.media.load()
+        this.restorePlaybackRate(playbackRate)
+        // load() clears the duration without a 'durationchange' event
+        this._duration.set(0)
         // load() drops the 'pause' event that is still queued if the audio was playing until now
         if (this._isPlaying.value) this.media.dispatchEvent(new Event('pause'))
       }
     }
 
     if (newSrc || url) {
-      const { playbackRate } = this.media
       try {
         this.media.src = newSrc
       } catch {
         this.media.src = url
       }
-      // A new source resets the rate to defaultPlaybackRate. Undo that, unless the app chose its own default.
-      // WebAudioPlayer has no defaultPlaybackRate and keeps its rate.
-      if (this.media.defaultPlaybackRate === 1) {
-        this.media.playbackRate = playbackRate
-      }
+      this.restorePlaybackRate(playbackRate)
+    }
+  }
+
+  private restorePlaybackRate(playbackRate: number) {
+    // A new source resets the rate to defaultPlaybackRate. Undo that, unless the app chose its own default.
+    // WebAudioPlayer has no defaultPlaybackRate and keeps its rate.
+    if (this.media.defaultPlaybackRate === 1) {
+      this.media.playbackRate = playbackRate
     }
   }
 

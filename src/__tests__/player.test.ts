@@ -691,6 +691,25 @@ describe('Player', () => {
       player.destroy()
     })
 
+    test('keeps the playback rate and clears the duration', () => {
+      const player = new Player({})
+      const media = player.getMediaElement()
+      mockLoadedSource(media, 'https://example.com/a.mp3')
+      Object.defineProperty(media, 'duration', { configurable: true, value: 6 })
+      media.dispatchEvent(new Event('durationchange'))
+      player.setPlaybackRate(1.5)
+
+      // As in a browser: load() resets the rate, and clears the duration without a 'durationchange' event
+      media.load = jest.fn(() => {
+        media.playbackRate = media.defaultPlaybackRate
+      })
+      expect(player.durationSignal.value).toBe(6)
+      player.setSrc('')
+      expect(media.playbackRate).toBe(1.5)
+      expect(player.durationSignal.value).toBe(0)
+      player.destroy()
+    })
+
     test('does not unload a media element supplied by the app', () => {
       const media = createMedia()
       mockLoadedSource(media, 'https://example.com/a.mp3')
