@@ -1329,7 +1329,7 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
 
           // Create a region but don't save it until the drag ends
           regionScope = ctx.scope.child()
-          region = new SingleRegion(
+          const newRegion = new SingleRegion(
             {
               ...options,
               start,
@@ -1339,12 +1339,13 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
             regionScope,
             ctx.wavesurfer,
           )
+          region = newRegion
 
-          ctx.emit('region-initialized', region)
+          ctx.emit('region-initialized', newRegion)
 
-          // Just add it to the DOM for now
-          if (region.element) {
-            regionsContainer.appendChild(region.element)
+          // Just add it to the DOM for now (it has no element if a listener disabled drag selection)
+          if (newRegion.element) {
+            regionsContainer.appendChild(newRegion.element)
           }
         } else if (drag.type === 'move' && drag.deltaX !== undefined) {
           // On drag move
@@ -1360,19 +1361,23 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
           unsubscribeScroll?.()
           unsubscribeScroll = null
           if (region && regionScope) {
+            const newRegion = region
+            const newRegionScope = regionScope
+            // The region is finished: a 'region-created' listener that disables
+            // drag selection must not remove it (see the disposer below)
+            region = null
+            regionScope = null
             // Enforce minLength on the just-created region: mid-drag it
             // necessarily passes through sub-minLength sizes (see _onUpdate),
             // so the length contract is applied when the creation finishes.
-            if (region.end - region.start < region.minLength) {
+            if (newRegion.end - newRegion.start < newRegion.minLength) {
               const duration = ctx.wavesurfer?.getDuration() ?? 0
-              const end = Math.min(duration, region.start + region.minLength)
-              const start = Math.max(0, end - region.minLength)
-              region.setOptions({ start, end })
+              const end = Math.min(duration, newRegion.start + newRegion.minLength)
+              const start = Math.max(0, end - newRegion.minLength)
+              newRegion.setOptions({ start, end })
             }
-            saveRegion(region, regionScope)
-            region.updatingSide = undefined
-            region = null
-            regionScope = null
+            saveRegion(newRegion, newRegionScope)
+            newRegion.updatingSide = undefined
           }
         }
       }, [dragStream.signal])
@@ -1384,10 +1389,13 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
         unsubscribe()
         dragStream.cleanup()
         // A creation gesture may be mid-flight when drag selection is
-        // disabled: drop its scroll listener too, or waveform scrolls would
-        // keep mutating the abandoned region until the plugin is destroyed.
+        // disabled: drop its scroll listener and its region, which was never
+        // saved, so clearRegions() couldn't remove it from the waveform.
         unsubscribeScroll?.()
         unsubscribeScroll = null
+        region?.remove()
+        region = null
+        regionScope = null
       })
     }
 

@@ -1203,6 +1203,45 @@ describe('Auto-scroll while dragging, resizing, or creating a region', () => {
     expect(initialized[0].end).toBeCloseTo(end)
   })
 
+  test('disabling drag selection mid-drag removes the unfinished region', () => {
+    const { plugin, wrapper } = setup()
+    const disable = plugin.enableDragSelection({})
+
+    wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 10 }))
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(1)
+
+    disable()
+
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(0)
+    expect(plugin.getRegions()).toHaveLength(0)
+  })
+
+  test('disabling drag selection when a region starts leaves no region behind', () => {
+    const { plugin, wrapper } = setup()
+    const disable = plugin.enableDragSelection({})
+    plugin.on('region-initialized', disable)
+
+    wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 10 }))
+
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(0)
+  })
+
+  test('disabling drag selection when a region is created keeps the region', () => {
+    const { plugin, wrapper } = setup()
+    const disable = plugin.enableDragSelection({})
+    plugin.on('region-created', disable)
+
+    wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 10 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 20, clientY: 10 }))
+
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(1)
+    expect(plugin.getRegions()).toHaveLength(1)
+    expect(plugin.getRegions()[0].isRemoved).toBe(false)
+  })
+
   test('container scroll during drag-creation keeps growing the region', () => {
     const { wavesurfer, plugin, wrapper } = setup()
     const created: Array<{ start: number; end: number }> = []
