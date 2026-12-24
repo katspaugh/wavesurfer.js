@@ -284,6 +284,9 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     const resizeOptions = { threshold: 1, touchDelay: 0 }
     const leftDragStream = createDragStream(leftHandle, resizeOptions)
     const rightDragStream = createDragStream(rightHandle, resizeOptions)
+    const stopHandlePointerDown = (e: Event) => e.stopPropagation()
+    const removeLeftPointerDown = this.scope.listen(leftHandle, 'pointerdown', stopHandlePointerDown)
+    const removeRightPointerDown = this.scope.listen(rightHandle, 'pointerdown', stopHandlePointerDown)
 
     // While a handle is being dragged, container scroll (from adjustScroll's
     // auto-scrolling, or any other source) keeps resizing the region: each
@@ -344,6 +347,8 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     this.resizeHandleCleanup = () => {
       removeLeftEffect()
       removeRightEffect()
+      removeLeftPointerDown()
+      removeRightPointerDown()
       removeStreamCleanup()
       unsubscribeLeftScroll?.()
       unsubscribeLeftScroll = null
