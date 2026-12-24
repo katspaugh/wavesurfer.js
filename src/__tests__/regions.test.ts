@@ -136,6 +136,31 @@ describe('RegionsPlugin', () => {
     plugin.destroy()
   })
 
+  test('resizing from a handle does not also drag the region when drag is enabled', () => {
+    jest.mocked(window.matchMedia).mockReturnValue({ matches: true } as MediaQueryList)
+    const wavesurfer = createWaveSurfer(10, 1000)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const container = wavesurfer.getWrapper().querySelector<HTMLElement>('[part="regions-container"]')!
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 1000 })
+    mockRect(container, { left: 0, top: 0, width: 1000, height: 100 })
+    const region = plugin.addRegion({ start: 2, end: 6, drag: true, resize: true })
+    jest.runOnlyPendingTimers()
+    const rightHandle = region.element!.querySelector<HTMLElement>('[part~="region-handle-right"]')!
+
+    const startTime = Date.now()
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(startTime)
+    rightHandle.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 600 }))
+    nowSpy.mockReturnValue(startTime + 150)
+    window.dispatchEvent(new MouseEvent('pointermove', { cancelable: false, clientX: 620 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 620 }))
+    nowSpy.mockRestore()
+
+    expect(region.start).toBeCloseTo(2)
+    expect(region.end).toBeCloseTo(6.2)
+    plugin.destroy()
+  })
+
   test('re-renders a lazily detached region when setOptions moves it into view', () => {
     const wavesurfer = createWaveSurfer()
     const plugin = RegionsPlugin.create()
@@ -549,6 +574,45 @@ describe('Region length constraints during drag-creation', () => {
     expect(created).toHaveLength(1)
     const region = created[0]
     expect(region.end - region.start).toBeGreaterThanOrEqual(2 - 1e-9)
+  })
+})
+
+describe('Region length constraints during dragging', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+    installMatchMediaStub()
+  })
+
+  afterEach(() => {
+    jest.runOnlyPendingTimers()
+    jest.useRealTimers()
+    document.body.innerHTML = ''
+    jest.clearAllMocks()
+  })
+
+  test.each([
+    ['as long as minLength and maxLength', { start: 2, end: 5, minLength: 3, maxLength: 3 }],
+    ['shorter than minLength', { start: 2, end: 3, minLength: 2 }],
+    ['longer than maxLength', { start: 2, end: 5, maxLength: 2 }],
+  ])('keeps a region that is %s under the pointer', (_, options) => {
+    const wavesurfer = createWaveSurfer(10)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const container = wavesurfer.getWrapper().querySelector<HTMLElement>('[part="regions-container"]')!
+    mockRect(container, { left: 0, top: 0, width: 100, height: 100 })
+
+    const region = plugin.addRegion(options)
+    jest.runOnlyPendingTimers()
+
+    // Drag to the right by 40px in small steps: 4s at width 100 / duration 10
+    region.element!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 25 }))
+    for (let x = 29; x <= 65; x += 4) {
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: x, cancelable: true }))
+    }
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 65 }))
+
+    expect(region.start).toBeCloseTo(options.start + 4)
+    expect(region.end).toBeCloseTo(options.end + 4)
   })
 })
 
@@ -1137,6 +1201,45 @@ describe('Auto-scroll while dragging, resizing, or creating a region', () => {
     wavesurfer.emit('scroll', 0, 0, 10, 110)
     expect(initialized[0].start).toBeCloseTo(start)
     expect(initialized[0].end).toBeCloseTo(end)
+  })
+
+  test('disabling drag selection mid-drag removes the unfinished region', () => {
+    const { plugin, wrapper } = setup()
+    const disable = plugin.enableDragSelection({})
+
+    wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 10 }))
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(1)
+
+    disable()
+
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(0)
+    expect(plugin.getRegions()).toHaveLength(0)
+  })
+
+  test('disabling drag selection when a region starts leaves no region behind', () => {
+    const { plugin, wrapper } = setup()
+    const disable = plugin.enableDragSelection({})
+    plugin.on('region-initialized', disable)
+
+    wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 10 }))
+
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(0)
+  })
+
+  test('disabling drag selection when a region is created keeps the region', () => {
+    const { plugin, wrapper } = setup()
+    const disable = plugin.enableDragSelection({})
+    plugin.on('region-created', disable)
+
+    wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 10 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 20, clientY: 10 }))
+
+    expect(wrapper.querySelectorAll('[part~="region"]')).toHaveLength(1)
+    expect(plugin.getRegions()).toHaveLength(1)
+    expect(plugin.getRegions()[0].isRemoved).toBe(false)
   })
 
   test('container scroll during drag-creation keeps growing the region', () => {
