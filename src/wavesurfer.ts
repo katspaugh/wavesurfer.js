@@ -997,8 +997,9 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     if (this.isDestroyed) return
     this.stopAtPosition = null
     this.player.setTime(time)
-    this.updateProgress(time)
-    this.emit('timeupdate', time)
+    // The player clamps the time to the audio, so report where it really is
+    const currentTime = this.updateProgress()
+    this.emit('timeupdate', currentTime)
   }
 
   /** Seek to a ratio of audio as [0..1] (0 = beginning, 1 = end) */
