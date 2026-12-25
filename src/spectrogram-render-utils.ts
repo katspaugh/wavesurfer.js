@@ -722,26 +722,32 @@ export function getCanvasPixelRatio(cssWidth: number, cssHeight: number): number
 
 /**
  * Resample one channel's [frame][bin] columns to `targetWidth` columns: averaging when
- * downsampling, linear interpolation when upsampling. Returns the input matrix itself when the
- * width already matches or `targetWidth` is 0; otherwise every column is a new array.
+ * downsampling, linear interpolation when upsampling. A page [startColumn, endColumn) uses
+ * global target coordinates so its values match the same slice of a full resample.
  */
-export function resampleChannel(oldMatrix: Uint8Array[], targetWidth: number): Uint8Array[] {
+export function resampleChannel(
+  oldMatrix: Uint8Array[],
+  targetWidth: number,
+  startColumn = 0,
+  endColumn = targetWidth,
+): Uint8Array[] {
   const oldColumns = oldMatrix.length
   const freqBins = oldMatrix[0]?.length || 0
 
   // Fast path for no resampling needed
-  if (oldColumns === targetWidth || targetWidth === 0) {
-    return oldMatrix
+  if (targetWidth === 0) return oldMatrix
+  if (oldColumns === targetWidth) {
+    return startColumn === 0 && endColumn === targetWidth ? oldMatrix : oldMatrix.slice(startColumn, endColumn)
   }
 
   const ratio = oldColumns / targetWidth
 
   // Always use quality resampling for accurate spectrograms
-  const newMatrix: Uint8Array[] = new Array(targetWidth)
+  const newMatrix: Uint8Array[] = new Array(endColumn - startColumn)
 
   if (ratio >= 1) {
     // Downsampling with proper averaging
-    for (let i = 0; i < targetWidth; i++) {
+    for (let i = startColumn; i < endColumn; i++) {
       const start = Math.floor(i * ratio)
       const end = Math.min(Math.ceil((i + 1) * ratio), oldColumns)
       const count = end - start
@@ -761,11 +767,11 @@ export function resampleChannel(oldMatrix: Uint8Array[], targetWidth: number): U
           column[k] = Math.round(sum / count)
         }
       }
-      newMatrix[i] = column
+      newMatrix[i - startColumn] = column
     }
   } else {
     // Upsampling with linear interpolation for quality
-    for (let i = 0; i < targetWidth; i++) {
+    for (let i = startColumn; i < endColumn; i++) {
       const srcIndex = i * ratio
       const leftIndex = Math.floor(srcIndex)
       const rightIndex = Math.min(leftIndex + 1, oldColumns - 1)
@@ -785,7 +791,7 @@ export function resampleChannel(oldMatrix: Uint8Array[], targetWidth: number): U
           column[k] = Math.round(leftColumn[k] * invWeight + rightColumn[k] * weight)
         }
       }
-      newMatrix[i] = column
+      newMatrix[i - startColumn] = column
     }
   }
 
