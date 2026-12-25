@@ -262,6 +262,10 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this.bufferNode = this.audioContext.createBufferSource()
     if (this.buffer) {
       this.bufferNode.buffer = this.buffer
+    } else if (this.duration) {
+      // A node without a buffer ends right away: loop a sample of silence, up to the end of the track
+      this.bufferNode.buffer = this.audioContext.createBuffer(1, 1, this.audioContext.sampleRate)
+      this.bufferNode.loop = true
     }
     this.bufferNode.playbackRate.value = this._playbackRate
     this.bufferNode.connect(this.gainNode)
@@ -281,6 +285,17 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
         this.emit('ended')
       }
     }
+
+    this.stopSilenceAtEnd()
+  }
+
+  /** The silence played when there is no audio is endless: stop it at the end of the track, or at an earlier stopAt() */
+  private stopSilenceAtEnd() {
+    if (!this.bufferNode || this.buffer || this.paused || this.waiting || !this.duration || !this._playbackRate) return
+    const stop = this.scheduledStop
+    const stopTime = stop?.node === this.bufferNode ? Math.min(stop.time, this.duration) : this.duration
+    const delay = (stopTime - this.currentTime) / this._playbackRate
+    this.bufferNode.stop(this.audioContext.currentTime + Math.max(0, delay))
   }
 
   /** Start playing, and stop at the given time if there is one */
@@ -396,6 +411,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     )
 
     this.scheduledStop = { node: currentBufferNode, time: timeSeconds, cancel }
+    this.stopSilenceAtEnd()
   }
 
   async setSinkId(deviceId: string) {
@@ -435,7 +451,10 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     // A seek drops a pending stop, also one that waits for the audio
     else if (this.waiting) this.cancelScheduledStop()
     this.playbackPosition = value
-    if (wasPlaying) this._play()
+    // Like an HTMLMediaElement, seeking to the end finishes the playback;
+    // _play() would start over from the beginning
+    const finished = wasPlaying && this.duration > 0 && value >= this.duration
+    if (wasPlaying && !finished) this._play()
 
     // Seeks in a buffer player are instantaneous, so 'seeked' follows
     // 'seeking' immediately. Without it, Player's seeking-state bridge
@@ -443,6 +462,12 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this.emit('seeking')
     this.emit('seeked')
     this.emit('timeupdate')
+
+    // Unless a listener above has started playing again
+    if (finished && this.paused) {
+      this.emit('pause')
+      this.emit('ended')
+    }
   }
 
   get duration() {
@@ -450,6 +475,7 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   }
   set duration(value: number) {
     this._duration = value
+    this.stopSilenceAtEnd()
   }
 
   get volume() {

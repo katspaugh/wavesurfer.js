@@ -16,6 +16,7 @@ function createMockAudioContext() {
   let bufferSourceOnended: (() => void) | null = null
   const bufferSource = {
     buffer: null as AudioBuffer | null,
+    loop: false,
     playbackRate: { value: 1 },
     connect: jest.fn(),
     disconnect: jest.fn(),
@@ -50,6 +51,11 @@ function createMockAudioContext() {
     destination: {},
     createGain: jest.fn(() => gainNode),
     createBufferSource: jest.fn(() => bufferSource),
+    createBuffer: jest.fn((numberOfChannels: number, length: number, sampleRate: number) => ({
+      numberOfChannels,
+      length,
+      duration: length / sampleRate,
+    })),
     decodeAudioData: jest.fn(),
   } as unknown as AudioContext & { currentTime: number }
 
@@ -879,6 +885,70 @@ describe('play() before the audio has loaded', () => {
   })
 })
 
+describe('playing without audio, with a known duration', () => {
+  const createPlayer = () => {
+    const mock = createMockAudioContext()
+    const player = new WebAudioPlayer(mock.audioContext)
+    const onEnded = jest.fn()
+    player.on('ended', onEnded)
+    player.duration = 10
+    return { ...mock, player, onEnded }
+  }
+
+  test('ends at the end of the track', () => {
+    const { player, audioContext, bufferSource, dispatchEnded, onEnded } = createPlayer()
+    player.currentTime = 4
+    player.playbackRate = 2
+    player.play()
+
+    // A node without a buffer would end right away
+    expect(bufferSource.buffer).not.toBeNull()
+    expect(bufferSource.loop).toBe(true)
+    expect(bufferSource.stop).toHaveBeenLastCalledWith(3)
+
+    audioContext.currentTime = 3
+    dispatchEnded()
+    expect(player.paused).toBe(true)
+    expect(player.currentTime).toBe(10)
+    expect(onEnded).toHaveBeenCalledTimes(1)
+  })
+
+  test('stops at a stopAt() position before the end', () => {
+    const { player, audioContext, bufferSource, dispatchEnded, onEnded } = createPlayer()
+    player.play()
+    player.stopAt(6)
+    expect(bufferSource.stop).toHaveBeenLastCalledWith(6)
+
+    audioContext.currentTime = 6.01
+    dispatchEnded()
+    expect(player.paused).toBe(true)
+    expect(player.currentTime).toBe(6)
+    expect(onEnded).not.toHaveBeenCalled()
+  })
+
+  test('does not go past the end for a later stopAt() position', () => {
+    const { player, bufferSource } = createPlayer()
+    player.play()
+    player.stopAt(15)
+    expect(bufferSource.stop).toHaveBeenLastCalledWith(10)
+  })
+
+  test('follows a duration that changes during playback', () => {
+    const { player, audioContext, bufferSource } = createPlayer()
+    player.play()
+    audioContext.currentTime = 2
+    player.duration = 20
+    expect(bufferSource.stop).toHaveBeenLastCalledWith(20)
+  })
+
+  test('has no end at a playback rate of 0', () => {
+    const { player, bufferSource } = createPlayer()
+    player.playbackRate = 0
+    player.play()
+    expect(bufferSource.stop).not.toHaveBeenCalled()
+  })
+})
+
 describe('suspended AudioContext', () => {
   test('play() resumes a suspended AudioContext (autoplay policy would otherwise play silently)', async () => {
     const { audioContext } = createMockAudioContext()
@@ -942,6 +1012,50 @@ describe('seeking events', () => {
     // Without 'seeked', Player's seeking-state bridge (set on 'seeking',
     // cleared only on 'seeked') would stick to true forever.
     expect(events).toEqual(['seeking', 'seeked', 'timeupdate'])
+  })
+
+  const createPlayer = () => {
+    const { audioContext, bufferSource } = createMockAudioContext()
+    const player = new WebAudioPlayer(audioContext)
+    ;(player as any).buffer = createMockBuffer(10)
+    const events: string[] = []
+    player.on('seeking', () => events.push('seeking'))
+    player.on('pause', () => events.push('pause'))
+    player.on('ended', () => events.push('ended'))
+    return { player, bufferSource, events }
+  }
+
+  test('seeking to the end while playing finishes the playback instead of starting over', () => {
+    const { player, bufferSource, events } = createPlayer()
+    player.play()
+
+    player.currentTime = 10
+
+    expect(player.paused).toBe(true)
+    expect(player.currentTime).toBe(10)
+    expect(bufferSource.start).toHaveBeenCalledTimes(1)
+    expect(events).toEqual(['seeking', 'pause', 'ended'])
+  })
+
+  test('seeking to the end while paused does not finish the playback', () => {
+    const { player, events } = createPlayer()
+
+    player.currentTime = 10
+
+    expect(player.currentTime).toBe(10)
+    expect(events).toEqual(['seeking'])
+  })
+
+  test('does not finish the playback when a listener plays again after a seek to the end', () => {
+    const { player, events } = createPlayer()
+    player.play()
+    player.once('seeked', () => player.play())
+
+    player.currentTime = 10
+
+    expect(player.paused).toBe(false)
+    expect(player.currentTime).toBe(0)
+    expect(events).toEqual(['seeking'])
   })
 })
 

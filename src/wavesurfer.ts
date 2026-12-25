@@ -58,9 +58,11 @@ export type WaveSurferOptions = {
   /** Pass false to disable clicks on the waveform */
   interact?: boolean
   /** Allow to drag the cursor to seek to a new position. If an object with `debounceTime` is provided instead
-   * then `dragToSeek` will also be true. If `true` the default is 200ms
+   * then `dragToSeek` will also be true. If `true` the default is 200ms.
+   * While playing, the audio follows the pointer without a debounce. Pass `{ seekOnDragEnd: true }` to only move
+   * the cursor while dragging, and seek once when the drag ends, whether playing or not.
    */
-  dragToSeek?: boolean | { debounceTime: number }
+  dragToSeek?: boolean | { debounceTime?: number; seekOnDragEnd?: boolean }
   /** Hide the scrollbar */
   hideScrollbar?: boolean
   /** Audio rate, i.e. the playback speed */
@@ -167,6 +169,8 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   private plugins: GenericPlugin[] = []
   private decodedData: AudioBuffer | null = null
   private stopAtPosition: number | null = null
+  /** A drag with dragToSeek.seekOnDragEnd has moved the cursor and will seek when it ends */
+  private isDragSeekPending = false
   /** Bumped by every play() and pause(), so a play() can tell it was superseded */
   private playRequest = 0
   // The WebAudioPlayer this instance created for backend: 'WebAudio', if any.
@@ -298,7 +302,10 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   }
 
   private updateProgress(currentTime = this.getCurrentTime()): number {
-    this.renderer.renderProgress(currentTime / this.getDuration(), this.isPlaying())
+    // The cursor follows the pointer, not the audio, until the drag seeks
+    if (!this.isDragSeekPending) {
+      this.renderer.renderProgress(currentTime / this.getDuration(), this.isPlaying())
+    }
     return currentTime
   }
 
@@ -501,6 +508,10 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
         }
 
         if (dragEvent.type === 'end') {
+          if (this.isDragSeekPending) {
+            this.isDragSeekPending = false
+            this.seekTo(relativeX)
+          }
           this.emit('dragend', relativeX)
           return
         }
@@ -515,18 +526,22 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
         cancelDebounce?.()
         let debounceTime = 0
 
-        const dragToSeek = this.options.dragToSeek
+        const dragToSeek = this.options.dragToSeek as WaveSurferOptions['dragToSeek']
         if (this.isPlaying()) {
           debounceTime = 0
         } else if (dragToSeek === true) {
           debounceTime = 200
         } else if (dragToSeek && typeof dragToSeek === 'object') {
-          debounceTime = (dragToSeek as { debounceTime: number }).debounceTime ?? 200
+          debounceTime = dragToSeek.debounceTime ?? 200
         }
 
-        cancelDebounce = this.scope.timeout(() => {
-          this.seekTo(relativeX)
-        }, debounceTime)
+        if (dragToSeek && typeof dragToSeek === 'object' && dragToSeek.seekOnDragEnd) {
+          this.isDragSeekPending = true
+        } else {
+          cancelDebounce = this.scope.timeout(() => {
+            this.seekTo(relativeX)
+          }, debounceTime)
+        }
 
         this.emit('interaction', relativeX * this.getDuration())
         this.emit('drag', relativeX)
@@ -570,6 +585,8 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       // Create new decoded data buffer from peaks and duration
       this.setDecodedData(Decoder.createBuffer(options.peaks, options.duration))
     }
+    // Turning dragToSeek off drops a drag in progress, so there is no drag end to seek on
+    if (!this.options.dragToSeek) this.isDragSeekPending = false
     this.renderer.setOptions(this.options)
 
     if (options.audioRate) {
@@ -996,12 +1013,12 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   public setTime(time: number) {
     if (this.isDestroyed) return
     this.stopAtPosition = null
-    // The media can't go past the ends of the track: keep the cursor and the event from doing so too
+    // The player doesn't know the duration when there are peaks but no audio, so limit the time here
     const duration = this.getDuration()
-    const newTime = Math.max(0, duration > 0 ? Math.min(time, duration) : time)
-    this.player.setTime(newTime)
-    this.updateProgress(newTime)
-    this.emit('timeupdate', newTime)
+    this.player.setTime(duration > 0 ? Math.min(time, duration) : time)
+    // The player clamps the time to the audio, so report where it really is
+    const currentTime = this.updateProgress()
+    this.emit('timeupdate', currentTime)
   }
 
   /** Seek to a ratio of audio as [0..1] (0 = beginning, 1 = end) */

@@ -1078,9 +1078,33 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
     // has been checked, so mounting one region never forces a layout for the
     // next region's check. virtualAppend starts tracking a region by adding it to
     // `virtualRegions`, which holds the tracked regions in the order tracking
-    // started (a Set keeps that order and makes removal O(1)); mounts happen in
-    // that order, so overlapping regions stack as before.
+    // started (a Set keeps that order and makes removal O(1)). The elements are kept
+    // in that order in the DOM too, see mountInOrder.
     const virtualRegions = new Set<Region>()
+
+    // The order in which the elements of the tracked regions were added
+    const elementOrder = new WeakMap<Element, number>()
+    let trackedCount = 0
+
+    // Of two overlapping regions the later one in the DOM is on top and gets the clicks,
+    // so a region that scrolls back into view goes back to its place, not to the end.
+    // `elements` are in order and are mounted last to first, so all of them together walk
+    // the mounted regions only once.
+    function mountInOrder(elements: HTMLElement[]) {
+      let next: Element | null = null
+      for (let i = elements.length - 1; i >= 0; i--) {
+        const element = elements[i]
+        const order = elementOrder.get(element) ?? Infinity
+        let previous: Element | null = next ? next.previousElementSibling : regionsContainer.lastElementChild
+        // A region that is still being created isn't tracked yet and stays on top
+        while (previous && (elementOrder.get(previous) ?? Infinity) > order) {
+          next = previous
+          previous = previous.previousElementSibling
+        }
+        regionsContainer.insertBefore(element, next)
+        next = element
+      }
+    }
 
     type Viewport = { clientWidth: number; scrollLeft: number; scrollWidth: number; duration: number }
 
@@ -1122,7 +1146,7 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
       }
 
       toUnmount.forEach((element) => element.remove())
-      toMount.forEach((element) => regionsContainer.appendChild(element))
+      mountInOrder(toMount)
       return toUnmount.length > 0 || toMount.length > 0
     }
 
@@ -1159,6 +1183,7 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
         // region is removed first, so this should already be unreachable then).
         if (!ctx.wavesurfer || !region.element) return
         virtualRegions.add(region)
+        elementOrder.set(region.element, trackedCount++)
         regionScope.add(() => virtualRegions.delete(region))
         syncVirtualRegions([region])
 

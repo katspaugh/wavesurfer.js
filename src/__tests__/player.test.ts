@@ -653,6 +653,74 @@ describe('Player', () => {
     player.dispose()
   })
 
+  describe('setSrc without a URL', () => {
+    // jsdom has no media loading. In a browser, currentSrc keeps the last source even after load() has unloaded it
+    const mockLoadedSource = (media: HTMLMediaElement, url: string) => {
+      Object.defineProperty(media, 'currentSrc', { configurable: true, value: url })
+      media.src = url
+      media.load = jest.fn()
+    }
+
+    test('unloads the previous source, which can then be set again', () => {
+      const url = 'https://example.com/a.mp3'
+      const player = new Player({})
+      const media = player.getMediaElement()
+      mockLoadedSource(media, url)
+
+      player.setSrc('')
+      expect(media.load).toHaveBeenCalledTimes(1)
+      expect(player.getSrc()).toBe('')
+
+      player.setSrc(url)
+      expect(media.src).toBe(url)
+      player.destroy()
+    })
+
+    test('still reports the pause when the audio was playing', () => {
+      const player = new Player({})
+      const media = player.getMediaElement()
+      mockLoadedSource(media, 'https://example.com/a.mp3')
+      const onPause = jest.fn()
+      media.addEventListener('pause', onPause)
+      media.dispatchEvent(new Event('play'))
+
+      // A browser queues the 'pause' event of media.pause(), and load() drops it from the queue
+      player.setSrc('')
+      expect(onPause).toHaveBeenCalledTimes(1)
+      expect(player.isPlayingSignal.value).toBe(false)
+      player.destroy()
+    })
+
+    test('keeps the playback rate and clears the duration', () => {
+      const player = new Player({})
+      const media = player.getMediaElement()
+      mockLoadedSource(media, 'https://example.com/a.mp3')
+      Object.defineProperty(media, 'duration', { configurable: true, value: 6 })
+      media.dispatchEvent(new Event('durationchange'))
+      player.setPlaybackRate(1.5)
+
+      // As in a browser: load() resets the rate, and clears the duration without a 'durationchange' event
+      media.load = jest.fn(() => {
+        media.playbackRate = media.defaultPlaybackRate
+      })
+      expect(player.durationSignal.value).toBe(6)
+      player.setSrc('')
+      expect(media.playbackRate).toBe(1.5)
+      expect(player.durationSignal.value).toBe(0)
+      player.destroy()
+    })
+
+    test('does not unload a media element supplied by the app', () => {
+      const media = createMedia()
+      mockLoadedSource(media, 'https://example.com/a.mp3')
+      const player = new Player({ media })
+
+      player.setSrc('')
+      expect(media.load).not.toHaveBeenCalled()
+      player.destroy()
+    })
+  })
+
   describe('reactive signals', () => {
     test('exposes isPlayingSignal', () => {
       const media = createMedia()

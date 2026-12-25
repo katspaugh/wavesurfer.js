@@ -71,6 +71,9 @@ const FORWARDED_MINI_EVENTS: Array<keyof MinimapPluginEvents & string> = [
   'timeupdate',
 ]
 
+const seeksOnDragEnd = (dragToSeek: WaveSurferOptions['dragToSeek']) =>
+  !!dragToSeek && typeof dragToSeek === 'object' && !!dragToSeek.seekOnDragEnd
+
 const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, object>(
   'MinimapPlugin',
   (ctx, options) => {
@@ -125,6 +128,11 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     // ctx.scope (not miniScope) so it survives a minimap reinit (e.g. on
     // 'decode') and is only ever cancelled explicitly below.
     let cancelDragTimeout: (() => void) | null = null
+    // A drag on the minimap that seeks the main waveform when it ends
+    let isDragSeekPending = false
+    // A drag on the main waveform that seeks when it ends: until then, the
+    // minimap shows the dragged position rather than the current time
+    let isMainDragSeekPending = false
 
     function renderMainProgress(progress: number) {
       ctx.wavesurfer.getRenderer().renderProgress(progress, ctx.wavesurfer.isPlaying())
@@ -149,10 +157,17 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     }
 
     function onMinimapDrag(relativeX: number) {
-      renderMainProgress(relativeX)
-
       cancelDragTimeout?.()
       cancelDragTimeout = null
+
+      if (seeksOnDragEnd(opts.dragToSeek)) {
+        isDragSeekPending = true
+        // While playing, the main cursor stays with the audio
+        if (!ctx.wavesurfer.isPlaying()) renderMainProgress(relativeX)
+        return
+      }
+
+      renderMainProgress(relativeX)
 
       let debounceTime = 0
       const dragToSeek = opts.dragToSeek
@@ -206,6 +221,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
       cancelDragTimeout?.()
       cancelDragTimeout = null
+      isDragSeekPending = false
     }
 
     function initMinimap() {
@@ -231,6 +247,15 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
       })
 
       syncMinimapPosition(ctx.wavesurfer.getCurrentTime())
+
+      // Before the forwarders, so that the plugin's 'dragend' fires after the seek
+      miniScope.add(
+        miniWavesurfer.on('dragend', (relativeX) => {
+          if (!isDragSeekPending) return
+          isDragSeekPending = false
+          ctx.wavesurfer.seekTo(relativeX)
+        }),
+      )
 
       bridgeEvents<MinimapPluginEvents>(
         miniScope,
@@ -278,13 +303,23 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
     ctx.scope.add(
       ctx.wavesurfer.on('timeupdate', (currentTime: number) => {
+        if (isMainDragSeekPending) return
         syncMinimapPosition(currentTime)
       }),
     )
 
     ctx.scope.add(
       ctx.wavesurfer.on('drag', (relativeX: number) => {
+        isMainDragSeekPending = seeksOnDragEnd(ctx.wavesurfer.options.dragToSeek)
         renderMinimapProgress(relativeX)
+      }),
+    )
+
+    ctx.scope.add(
+      ctx.wavesurfer.on('dragend', () => {
+        if (!isMainDragSeekPending) return
+        isMainDragSeekPending = false
+        syncMinimapPosition(ctx.wavesurfer.getCurrentTime())
       }),
     )
 
@@ -296,6 +331,8 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
     ctx.scope.add(
       ctx.wavesurfer.on('redraw', () => {
+        // Turning dragToSeek off drops a drag in progress without a 'dragend'
+        if (!seeksOnDragEnd(ctx.wavesurfer.options.dragToSeek)) isMainDragSeekPending = false
         updateOverlay()
       }),
     )
