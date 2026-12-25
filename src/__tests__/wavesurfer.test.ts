@@ -360,6 +360,23 @@ describe('WaveSurfer public methods', () => {
     expect(loadSpy).toHaveBeenCalledWith('', [[0]], 0.001)
   })
 
+  test('setTime reports the clamped position to the cursor and timeupdate', () => {
+    const media = createMedia()
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    const ws = createWs({ media })
+    const onTime = jest.fn()
+    ws.on('timeupdate', onTime)
+
+    ws.setTime(2)
+    ws.skip(-5)
+    expect(onTime).toHaveBeenLastCalledWith(0)
+    expect(getRenderer().renderProgress).toHaveBeenLastCalledWith(0, false)
+
+    ws.seekTo(1.5)
+    expect(onTime).toHaveBeenLastCalledWith(100)
+    expect(getRenderer().renderProgress).toHaveBeenLastCalledWith(1, false)
+  })
+
   test('setMediaElement reinitializes events', () => {
     const ws = createWs()
     const unsub = jest.spyOn(ws as any, 'unsubscribePlayerEvents')
