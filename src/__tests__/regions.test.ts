@@ -264,6 +264,49 @@ describe('RegionsPlugin', () => {
       expect(Array.from(regionsContainer.children)).toEqual(regions.map((region) => region.element))
     })
 
+    test('puts regions that scroll back into view in their place, not on top', () => {
+      const { wavesurfer, plugin, regionsContainer } = setupVirtual()
+      const scrollTo = (scroll: number) => {
+        wavesurfer.getScroll.mockReturnValue(scroll)
+        wavesurfer.emit('scroll')
+      }
+      const first = plugin.addRegion({ start: 0, end: 0.6 })
+      const long = plugin.addRegion({ start: 0.5, end: 4 })
+      const second = plugin.addRegion({ start: 0.7, end: 0.9 })
+      const last = plugin.addRegion({ start: 0.8, end: 4 })
+      jest.runOnlyPendingTimers()
+      const inOrder = [first, long, second, last].map((region) => region.element)
+      expect(Array.from(regionsContainer.children)).toEqual(inOrder)
+
+      scrollTo(200)
+      expect(Array.from(regionsContainer.children)).toEqual([long.element, last.element])
+
+      scrollTo(0)
+      expect(Array.from(regionsContainer.children)).toEqual(inOrder)
+    })
+
+    test('keeps a region that is being created on top of the ones that scroll into view', () => {
+      const { wavesurfer, plugin, regionsContainer } = setupVirtual(500)
+      const wrapper = wavesurfer.getWrapper()
+      mockRect(wrapper, { left: 0, top: 0, width: 1000, height: 100 })
+      mockRect(regionsContainer, { left: 0, top: 0, width: 1000, height: 100 })
+      const region = plugin.addRegion({ start: 4, end: 4.8 })
+      jest.runOnlyPendingTimers()
+      plugin.enableDragSelection({})
+      wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 550, clientY: 10, bubbles: true }))
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 540, clientY: 10 }))
+      const creating = regionsContainer.lastElementChild
+      expect(regionsContainer.children).toHaveLength(1)
+
+      wavesurfer.getScroll.mockReturnValue(460)
+      wavesurfer.emit('scroll', 4.6, 5.6, 500, 600)
+
+      expect(Array.from(regionsContainer.children)).toEqual([region.element, creating])
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 540, clientY: 10 }))
+      jest.runOnlyPendingTimers()
+      expect(Array.from(regionsContainer.children)).toEqual([region.element, creating])
+    })
+
     test('re-evaluates visibility when the zoom changes the container width', () => {
       const { wavesurfer, plugin, regionsContainer, containerWidth } = setupVirtual()
       const region = plugin.addRegion({ start: 8, end: 9 })
