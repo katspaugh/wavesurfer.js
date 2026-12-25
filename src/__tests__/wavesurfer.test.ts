@@ -388,6 +388,35 @@ describe('WaveSurfer public methods', () => {
     expect(ws.getMediaElement()).toBe(el)
   })
 
+  test('setMediaElement stops the progress updates of the media it replaces', () => {
+    const media = createMedia()
+    const ws = createWs({ media })
+    const scheduler = getFrameScheduler()
+    media.dispatchEvent(new Event('play'))
+    expect(scheduler.start).toHaveBeenCalledTimes(1)
+
+    // The same media goes on playing
+    ws.setMediaElement(media)
+    expect(scheduler.stop).not.toHaveBeenCalled()
+
+    ws.setMediaElement(createMedia())
+    expect(scheduler.stop).toHaveBeenCalledTimes(1)
+  })
+
+  test('setMediaElement drops the play(start, end) stop of the media it replaces', async () => {
+    const media = createMedia()
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    const ws = createWs({ media })
+    await ws.play(0, 5)
+
+    const next = createMedia()
+    Object.defineProperty(next, 'paused', { configurable: true, value: false })
+    ws.setMediaElement(next)
+    next.currentTime = 10
+    next.dispatchEvent(new Event('timeupdate'))
+    expect(next.pause).not.toHaveBeenCalled()
+  })
+
   test('exportImage uses renderer', async () => {
     const ws = createWs()
     await ws.exportImage('image/png', 1, 'dataURL')
