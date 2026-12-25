@@ -6,7 +6,7 @@ jest.mock('../wavesurfer.js', () => ({
 }))
 
 import MinimapPlugin from '../plugins/minimap.js'
-import WaveSurfer from '../wavesurfer.js'
+import WaveSurfer, { type WaveSurferOptions } from '../wavesurfer.js'
 import { createEmitter } from './helpers/create-emitter.js'
 
 const createMiniWaveSurfer = (duration = 30) => {
@@ -23,7 +23,7 @@ const createMiniWaveSurfer = (duration = 30) => {
   }
 }
 
-const createMainWaveSurfer = (dragToSeek: boolean | { debounceTime: number } = true) => {
+const createMainWaveSurfer = (dragToSeek: WaveSurferOptions['dragToSeek'] = true) => {
   const emitter = createEmitter()
   const wrapperParent = document.createElement('div')
   const wrapper = document.createElement('div')
@@ -539,6 +539,72 @@ describe('MinimapPlugin', () => {
       jest.advanceTimersByTime(500)
 
       expect(mainWaveSurfer.seekTo).not.toHaveBeenCalled()
+    })
+
+    test.each([true, false])('seekOnDragEnd seeks once, before dragend (playing: %s)', async (playing) => {
+      const { plugin, miniWaveSurfer, mainWaveSurfer } = await initWith({ seekOnDragEnd: true }, playing)
+      const seeksOnDragEnd: number[] = []
+      plugin.on('dragend', () => seeksOnDragEnd.push(mainWaveSurfer.seekTo.mock.calls.length))
+
+      miniWaveSurfer.emit('dragstart', 0.1)
+      miniWaveSurfer.emit('drag', 0.2)
+      miniWaveSurfer.emit('drag', 0.3)
+      jest.advanceTimersByTime(500)
+      expect(mainWaveSurfer.seekTo).not.toHaveBeenCalled()
+      // The main cursor previews the position only when it isn't following the audio
+      expect(mainWaveSurfer.renderer.renderProgress).toHaveBeenCalledTimes(playing ? 0 : 2)
+
+      miniWaveSurfer.emit('dragend', 0.3)
+      expect(mainWaveSurfer.seekTo.mock.calls).toEqual([[0.3]])
+      expect(seeksOnDragEnd).toEqual([1])
+    })
+
+    test('does not seek again on dragend without seekOnDragEnd', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await initWith(true, true)
+
+      miniWaveSurfer.emit('drag', 0.3)
+      jest.advanceTimersByTime(0)
+      miniWaveSurfer.emit('dragend', 0.3)
+
+      expect(mainWaveSurfer.seekTo).toHaveBeenCalledTimes(1)
+    })
+
+    test('shows the dragged position of a main waveform with seekOnDragEnd until the drag ends', async () => {
+      const miniWaveSurfer = createMiniWaveSurfer()
+      const mainWaveSurfer = createMainWaveSurfer({ seekOnDragEnd: true })
+      createMock.mockReturnValue(miniWaveSurfer)
+      MinimapPlugin.create({})._init(mainWaveSurfer as any)
+      await Promise.resolve()
+      miniWaveSurfer.setTime.mockClear()
+
+      mainWaveSurfer.emit('drag', 0.5)
+      mainWaveSurfer.emit('timeupdate', 13)
+      expect(miniWaveSurfer.renderer.renderProgress).toHaveBeenLastCalledWith(0.5, false)
+      expect(miniWaveSurfer.setTime).not.toHaveBeenCalled()
+
+      mainWaveSurfer.getCurrentTime.mockReturnValue(15)
+      mainWaveSurfer.emit('dragend', 0.5)
+      expect(miniWaveSurfer.setTime).toHaveBeenLastCalledWith(15)
+      mainWaveSurfer.emit('timeupdate', 16)
+      expect(miniWaveSurfer.setTime).toHaveBeenLastCalledWith(16)
+    })
+
+    test('follows the main waveform again after dragToSeek was turned off and on during a drag', async () => {
+      const miniWaveSurfer = createMiniWaveSurfer()
+      const mainWaveSurfer = createMainWaveSurfer({ seekOnDragEnd: true })
+      createMock.mockReturnValue(miniWaveSurfer)
+      MinimapPlugin.create({})._init(mainWaveSurfer as any)
+      await Promise.resolve()
+
+      mainWaveSurfer.emit('drag', 0.5)
+      // setOptions() redraws. The dropped drag never emits 'dragend'.
+      mainWaveSurfer.options.dragToSeek = false
+      mainWaveSurfer.emit('redraw')
+      mainWaveSurfer.options.dragToSeek = { seekOnDragEnd: true }
+      mainWaveSurfer.emit('redraw')
+      mainWaveSurfer.emit('timeupdate', 13)
+
+      expect(miniWaveSurfer.setTime).toHaveBeenLastCalledWith(13)
     })
   })
 
