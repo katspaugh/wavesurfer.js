@@ -141,7 +141,7 @@ function reserveTopSpace(scrollContainer: HTMLElement, height: number, place: (o
   return { release, refresh }
 }
 
-type PendingNotch = { start: number; element: HTMLElement }
+type Notch = { start: number; element: HTMLElement; width: number }
 
 const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents, object>(
   'TimelinePlugin',
@@ -157,9 +157,11 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
     // timelines registered before it. Kept up to date by reserveTopSpace().
     let reservedTop = 0
 
-    // Notch metadata for batch visibility updates, and the currently rendered
-    // timeline element (rebuilt on every initTimeline() call).
-    const notchElements: Map<HTMLElement, { start: number; width: number; wasVisible: boolean }> = new Map()
+    // Notches are built in order of increasing start position. Only the previous
+    // window can contain nodes that need removing, even after a large seek.
+    const notchElements: Notch[] = []
+    let windowStart = 0
+    let windowEnd = 0
     let currentTimeline: HTMLElement | undefined = undefined
 
     // Return how many seconds should be between each notch
@@ -189,43 +191,38 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
       return pxPerSec >= 25 ? 5 : 2
     }
 
-    // Append all notches first, then measure them in one pass (a single layout),
-    // then remove the ones outside the visible window.
-    function virtualAppend(start: number, container: HTMLElement, element: HTMLElement, pending: PendingNotch[]) {
-      container.appendChild(element)
-      pending.push({ start, element })
+    function firstNotchAtOrAfter(position: number) {
+      let low = 0
+      let high = notchElements.length
+      while (low < high) {
+        const mid = Math.floor((low + high) / 2)
+        if (notchElements[mid].start < position) low = mid + 1
+        else high = mid
+      }
+      return low
     }
 
-    function flushNotches(pending: PendingNotch[]) {
+    function updateVisibleNotches(container: HTMLElement) {
       const scrollLeft = ctx.wavesurfer.getScroll()
       const scrollRight = scrollLeft + ctx.wavesurfer.getWidth()
-      const widths = pending.map(({ element }) => element.clientWidth)
+      const first = firstNotchAtOrAfter(scrollLeft)
+      const end = firstNotchAtOrAfter(scrollRight)
 
-      pending.forEach(({ start, element }, i) => {
-        const width = widths[i]
-        const isVisible = start >= scrollLeft && start + width < scrollRight
-        notchElements.set(element, { start, width, wasVisible: isVisible })
-        if (!isVisible) element.remove()
-      })
-    }
-
-    function updateVisibleNotches(scrollLeft: number, scrollRight: number, container: HTMLElement) {
-      notchElements.forEach((notchData, element) => {
-        const isVisible = notchData.start >= scrollLeft && notchData.start + notchData.width < scrollRight
-
-        if (isVisible === notchData.wasVisible) return
-        notchData.wasVisible = isVisible
-
-        if (isVisible) {
-          container.appendChild(element)
-        } else {
-          element.remove()
-        }
-      })
+      for (let i = windowStart; i < windowEnd; i++) {
+        if (i < first || i >= end) notchElements[i].element.remove()
+      }
+      // Starts are ordered, but a wide label can be clipped while a later tick still fits.
+      for (let i = first; i < end; i++) {
+        const { start, width, element } = notchElements[i]
+        if (start + width >= scrollRight) element.remove()
+        else if (!element.parentNode) container.appendChild(element)
+      }
+      windowStart = first
+      windowEnd = end
     }
 
     function initTimeline() {
-      notchElements.clear()
+      notchElements.length = 0
 
       // getDuration() returns a number (0 when nothing is loaded), never
       // nullish -- `??` would make opts.duration dead code, and the timeline
@@ -269,7 +266,7 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
       }
 
       // Attach the (empty) timeline to the document BEFORE building notches so
-      // virtualAppend can measure each notch's real width after insertion.
+      // each notch's real width can be measured after insertion.
       timelineWrapper.innerHTML = ''
       timelineWrapper.appendChild(timeline)
       currentTimeline = timeline
@@ -297,7 +294,6 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
       const isOnInterval = (time: number, interval: number) =>
         Math.abs(time - Math.round(time / interval) * interval) < labelTolerance
 
-      const pending: PendingNotch[] = []
       // Multiply rather than add up the interval: a sum drifts (ten steps of 0.1 make 0.9999999999999999),
       // which adds a notch at the very end of the track and moves the others.
       for (let notches = 0, i = 0; i < duration; notches++, i = notches * timeInterval) {
@@ -319,9 +315,14 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
 
         const offset = (i + opts.timeOffset) * pxPerSec
         notch.style.left = `${offset}px`
-        virtualAppend(offset, timeline, notch, pending)
+        timeline.appendChild(notch)
+        notchElements.push({ start: offset, element: notch, width: 0 })
       }
-      flushNotches(pending)
+      // Measure all widths in a single layout pass before removing any nodes.
+      for (const notch of notchElements) notch.width = notch.element.clientWidth
+      windowStart = 0
+      windowEnd = notchElements.length
+      updateVisibleNotches(timeline)
 
       ctx.emit('ready')
     }
@@ -375,20 +376,7 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
     const renderer = ctx.wavesurfer.getRenderer()
     ctx.scope.add(
       effect(() => {
-        if (currentTimeline) {
-          const scrollLeft = ctx.wavesurfer.getScroll()
-          // getWidth() is the container width minus its inline padding (see
-          // Renderer.getWidth()), matching virtualAppend()'s initial-visibility
-          // check below. This is intentional: it keeps the scroll-driven
-          // re-window consistent with the initial-render window, both derived
-          // from the same padding-adjusted width. The legacy 'scroll' event
-          // this replaced reported unpadded bounds (scrollLeft + clientWidth),
-          // which was inconsistent with virtualAppend -- with non-zero
-          // container padding the visible window now differs slightly (by the
-          // padding amount) from that old, inconsistent behavior.
-          const scrollRight = scrollLeft + ctx.wavesurfer.getWidth()
-          updateVisibleNotches(scrollLeft, scrollRight, currentTimeline)
-        }
+        if (currentTimeline) updateVisibleNotches(currentTimeline)
       }, [renderer.getVisibleRange()]),
     )
 

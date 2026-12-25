@@ -210,6 +210,65 @@ describe('TimelinePlugin', () => {
     expect(notchAt50?.isConnected).toBe(false)
   })
 
+  test('keeps overlapping notches and handles jumps, empty windows and redraws with an offset', () => {
+    const wavesurfer = createWaveSurfer(100, 1000)
+    wavesurfer.getWidth.mockReturnValue(30)
+    const plugin = TimelinePlugin.create({ timeInterval: 1, timeOffset: -0.5 })
+    plugin._init(wavesurfer as any)
+
+    const offsets = () =>
+      Array.from(wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part~="timeline-notch"]'), (notch) =>
+        parseFloat(notch.style.left),
+      ).sort((a, b) => a - b)
+    const scroll = (left: number) => {
+      wavesurfer.getScroll.mockReturnValue(left)
+      wavesurfer
+        .getRenderer()
+        .getVisibleRange()
+        .set({ startTime: left / 10, endTime: (left + 30) / 10 })
+    }
+
+    expect(offsets()).toEqual([5, 15, 25])
+    const shared = wavesurfer.getWrapper().querySelector('[part~="timeline-notch"][style*="left: 15px"]')
+    scroll(15)
+    expect(offsets()).toEqual([15, 25, 35])
+    expect(shared?.isConnected).toBe(true)
+    scroll(975)
+    expect(offsets()).toEqual([975, 985])
+    scroll(990)
+    expect(offsets()).toEqual([])
+    scroll(5)
+    expect(offsets()).toEqual([5, 15, 25])
+    wavesurfer.emit('redraw')
+    expect(offsets()).toEqual([5, 15, 25])
+    scroll(955)
+    expect(offsets()).toEqual([955, 965, 975])
+  })
+
+  test('a wide notch clipped on the right does not hide a later tick that still fits', () => {
+    const wavesurfer = createWaveSurfer(10, 100)
+    wavesurfer.getWidth.mockReturnValue(20)
+    const plugin = TimelinePlugin.create({ timeInterval: 1 })
+    const width = jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.style.left === '0px' ? 20 : 0
+    })
+    try {
+      plugin._init(wavesurfer as any)
+    } finally {
+      width.mockRestore()
+    }
+
+    const offsets = () =>
+      Array.from(wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part~="timeline-notch"]'), (n) => n.style.left)
+    expect(offsets()).toEqual(['10px'])
+    wavesurfer.getWidth.mockReturnValue(21)
+    wavesurfer.getRenderer().getVisibleRange().set({ startTime: 0, endTime: 2.1 })
+    expect(offsets().sort()).toEqual(['0px', '10px', '20px'])
+    wavesurfer.getWidth.mockReturnValue(20)
+    wavesurfer.getRenderer().getVisibleRange().set({ startTime: 0, endTime: 2 })
+    expect(offsets()).toEqual(['10px'])
+  })
+
   // ADAPTED (private-internal poke): same `updateVisibleNotches` spy removed
   // as above. The first assertion (no 'scroll' subscription registered) is
   // unmodified and is, on its own, sufficient to prove the plugin can't be
