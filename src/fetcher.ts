@@ -31,7 +31,9 @@ async function watchProgress(response: Response, progressCallback: (percentage: 
 
       // Only report progress if Content-Length is available and non-zero
       if (contentLength > 0) {
-        const percentage = Math.round((receivedLength / contentLength) * 100)
+        // Content-Length is the compressed size when the response is compressed, but the reader gets
+        // the decompressed bytes, so the received length can go past it
+        const percentage = Math.min(100, Math.round((receivedLength / contentLength) * 100))
         progressCallback(percentage)
       }
     }

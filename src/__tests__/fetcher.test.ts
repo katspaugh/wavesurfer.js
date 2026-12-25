@@ -33,6 +33,36 @@ describe('Fetcher', () => {
     expect(progress).toHaveBeenCalledWith(100)
   })
 
+  test('fetchBlob does not report more than 100% when the response is compressed', async () => {
+    // Content-Length is the compressed size, while the reader gets the decompressed bytes
+    const reader = {
+      read: jest
+        .fn()
+        .mockResolvedValueOnce({ done: false, value: new Uint8Array(50) })
+        .mockResolvedValueOnce({ done: false, value: new Uint8Array(100) })
+        .mockResolvedValueOnce({ done: true, value: undefined }),
+    }
+    const response = {
+      status: 200,
+      statusText: 'OK',
+      headers: new Headers({ 'Content-Length': '100', 'Content-Encoding': 'gzip' }),
+      body: { getReader: () => reader },
+      clone() {
+        return this
+      },
+      blob: async () => new NodeBlob([new Uint8Array(150)]),
+    } as unknown as Response
+
+    global.fetch = jest.fn().mockResolvedValue(response)
+
+    const progress = jest.fn()
+    await Fetcher.fetchBlob('url', progress)
+
+    // wait for watchProgress to process
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(progress.mock.calls).toEqual([[50], [100]])
+  })
+
   test('fetchBlob falls back to arrayBuffer when blob() fails', async () => {
     const data = new TextEncoder().encode('hello')
     const response = {
