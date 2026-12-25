@@ -1,5 +1,5 @@
 import Renderer from '../renderer.js'
-import type { WaveSurferOptions } from '../wavesurfer.js'
+import WaveSurfer, { type WaveSurferOptions } from '../wavesurfer.js'
 
 declare global {
   interface Window {
@@ -323,6 +323,27 @@ describe('Renderer', () => {
   test('zoom updates option', () => {
     renderer.zoom(20)
     expect((renderer as any).options.minPxPerSec).toBe(20)
+  })
+
+  test('wavesurfer.setOptions with new peaks or a new duration draws them', async () => {
+    const renderFunction = jest.fn()
+    const ws = WaveSurfer.create({ container, minPxPerSec: 50, renderFunction })
+    Object.defineProperty(ws.getWrapper().parentElement, 'clientWidth', { configurable: true, value: 400 })
+    const lastDrawn = () => renderFunction.mock.lastCall[0][0][0]
+
+    await ws.load('', [Array(100).fill(0.5)], 10)
+    expect(lastDrawn()).toBe(0.5)
+    expect(ws.getWrapper().style.width).toBe('500px')
+
+    ws.setOptions({ peaks: [Array(100).fill(1)], duration: 20 })
+    expect(lastDrawn()).toBe(1)
+    expect(ws.getWrapper().style.width).toBe('1000px')
+
+    ws.setOptions({ duration: 40 })
+    expect(lastDrawn()).toBe(1)
+    expect(ws.getWrapper().style.width).toBe('2000px')
+
+    ws.destroy()
   })
 
   test('setOptions with an explicit undefined width reverts to fill behavior', async () => {
