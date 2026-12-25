@@ -278,6 +278,67 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
     expect(onEnd).toHaveBeenCalledTimes(1)
   })
 
+  it('stops the progress when the recorder stops on its own because its tracks were stopped', async () => {
+    const plugin = RecordPlugin.create()
+    const onEnd = jest.fn()
+    plugin.on('record-end', onEnd)
+    const internals = plugin.__recordInternalsForTests()
+
+    await plugin.startRecording()
+    const recorder = internals.mediaRecorder as unknown as MockMediaRecorder
+    expect(internals.frameScheduler.running).toBe(true)
+
+    plugin.stopMic()
+    recorder.stop() // what the browser does once every track has ended
+    await flushMicrotasks()
+
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(internals.frameScheduler.running).toBe(false)
+    plugin.destroy()
+  })
+
+  it('keeps a recording that starts before the previous one has ended', async () => {
+    const plugin = RecordPlugin.create()
+    const load = jest.fn()
+    plugin._init({ options: {}, setOptions: jest.fn(), load } as never)
+    const onEnd = jest.fn()
+    plugin.on('record-end', onEnd)
+    const internals = plugin.__recordInternalsForTests()
+
+    await plugin.startRecording()
+    plugin.stopRecording()
+    await plugin.startRecording()
+    await flushMicrotasks()
+
+    // The first recording is delivered, and the second one goes on
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(load).not.toHaveBeenCalled()
+    expect(plugin.isRecording()).toBe(true)
+    expect(internals.stream).not.toBeNull()
+    expect(internals.frameScheduler.running).toBe(true)
+
+    // The microphone is still released when the second one ends
+    plugin.stopRecording()
+    await flushMicrotasks()
+    expect(onEnd).toHaveBeenCalledTimes(2)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(internals.stream).toBeNull()
+    expect(internals.frameScheduler.running).toBe(false)
+    plugin.destroy()
+  })
+
+  it('keeps a recording started by a record-end listener', async () => {
+    const plugin = RecordPlugin.create()
+    plugin.once('record-end', () => plugin.startRecording())
+
+    await plugin.startRecording()
+    plugin.stopRecording()
+    await flushMicrotasks()
+
+    expect(plugin.isRecording()).toBe(true)
+    plugin.destroy()
+  })
+
   it('restarting while recording discards the old session without a spurious record-end or foreign chunks', async () => {
     const plugin = RecordPlugin.create()
     const onEnd = jest.fn()
