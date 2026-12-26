@@ -53,7 +53,8 @@ export type HoverPluginEvents = BasePluginEvents & {
 }
 
 function addUnits(value: string | number): string {
-  const units = typeof value === 'number' ? 'px' : ''
+  // A string without units ('2') is in pixels too
+  const units = Number.isNaN(Number(value)) ? '' : 'px'
   return `${value}${units}`
 }
 

@@ -220,4 +220,18 @@ describe('HoverPlugin', () => {
     container.dispatchEvent(new MouseEvent('pointermove', { clientX: 80 }))
     expect(label.style.transform).toBe('translateX(-41px)')
   })
+
+  test.each([
+    ['2', '14', '2px', '14px'],
+    ['0.2em', '1rem', '0.2em', '1rem'],
+    [2, 14, '2px', '14px'],
+  ])('uses pixels when lineWidth %j and labelSize %j have no units', (lineWidth, labelSize, width, size) => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createWaveSurfer(container, 10)
+    const plugin = HoverPlugin.create({ lineWidth, labelSize })
+    plugin._init(wavesurfer as any)
+
+    expect(container.querySelector<HTMLElement>('[part="hover"]')!.style.borderLeftWidth).toBe(width)
+    expect(getLabel(container).style.fontSize).toBe(size)
+  })
 })
