@@ -492,6 +492,21 @@ describe('RegionsPlugin', () => {
     expect(secondRegion.content!.getBoundingClientRect).not.toHaveBeenCalled()
   })
 
+  test('setOptions removes the content when it is empty', () => {
+    const plugin = RegionsPlugin.create()
+    plugin._init(createWaveSurfer() as any)
+    const region = plugin.addRegion({ start: 0, end: 1, content: 'label' })
+    const label = region.content
+
+    region.setOptions({ content: undefined, color: 'red' })
+    expect(region.content).toBe(label)
+
+    region.setOptions({ content: '' })
+    expect(region.content).toBeUndefined()
+    expect(label?.isConnected).toBe(false)
+    expect(region.element?.textContent).toBe('')
+  })
+
   test('avoidOverlapping can be changed with setOptions', () => {
     const wavesurfer = createWaveSurfer()
     const plugin = RegionsPlugin.create()

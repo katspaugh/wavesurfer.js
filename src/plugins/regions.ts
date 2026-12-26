@@ -811,7 +811,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
       this.emit('render')
     }
 
-    if (options.content) {
+    if (options.content !== undefined) {
       this.setContent(options.content)
     }
 
