@@ -1027,6 +1027,9 @@ class Renderer {
       throw new Error('No waveform data')
     }
 
+    // Plugins can draw on new canvases in a MutationObserver, which runs after the current code
+    await Promise.resolve()
+
     // Data URLs
     if (type === 'dataURL') {
       const images = Array.from(canvases).map((canvas) => canvas.toDataURL(format, quality))
