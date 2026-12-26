@@ -262,6 +262,17 @@ export function shouldRenderBars(options: WaveSurferOptions): boolean {
   return Boolean(options.barWidth || options.barGap || options.barAlign)
 }
 
+/** The color of the cursor: one CSS color, even when the progress is drawn as a gradient */
+export function resolveCursorColor({
+  cursorColor,
+  progressColor,
+}: Pick<WaveSurferOptions, 'cursorColor' | 'progressColor'>): string {
+  if (cursorColor) return cursorColor
+  const color = Array.isArray(progressColor) ? progressColor[0] : progressColor
+  // The colors of a CanvasGradient can't be read, so use the default progress color
+  return typeof color === 'string' ? color : '#555'
+}
+
 // A single reusable scratch canvas for gradient creation: resolveColorValue
 // runs on every draw (including scroll-time lazy draws), and allocating a
 // throwaway <canvas> per call caused needless GC churn. Lazily created so

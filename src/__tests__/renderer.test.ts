@@ -325,6 +325,12 @@ describe('Renderer', () => {
     expect((renderer as any).options.minPxPerSec).toBe(20)
   })
 
+  test('the cursor has a color when progressColor is a gradient', async () => {
+    renderer.setOptions({ ...(renderer as any).options, cursorColor: undefined, progressColor: ['red', 'blue'] })
+    await renderer.render(createAudioBuffer([[0, 0.5, -0.5]]))
+    expect((renderer as any).cursor.style.backgroundColor).toBe('red')
+  })
+
   test('setOptions with an explicit undefined width reverts to fill behavior', async () => {
     const buffer = createAudioBuffer([[0, 0.5, -0.5]])
     renderer.setOptions({ ...(renderer as any).options, width: 250 })

@@ -7,6 +7,7 @@ import { definePlugin } from '../define-plugin.js'
 import createElement from '../dom.js'
 import { cleanup, fromEvent } from '../reactive/event-streams.js'
 import { effect } from '../reactive/store.js'
+import { resolveCursorColor } from '../renderer-utils.js'
 
 export type HoverPluginOptions = {
   /** The hover cursor color (playback cursor and progress mask colors used as falllback in this order)
@@ -68,7 +69,7 @@ const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>(
   const label = createElement('span', { part: 'hover-label' }, wrapper)
 
   const wsOptions = ctx.wavesurfer.options
-  const lineColor = opts.lineColor || wsOptions.cursorColor || wsOptions.progressColor
+  const lineColor = opts.lineColor || resolveCursorColor(wsOptions)
 
   // Vertical line
   Object.assign(wrapper.style, {
