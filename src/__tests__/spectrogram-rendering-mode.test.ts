@@ -761,4 +761,94 @@ describe('external container zoom and scroll sync (#4023)', () => {
     expect(wrapper.style.width).toBe('100%')
     expect(scrollEl.style.overflowX).toBe('hidden')
   })
+
+  it('ignores delayed programmatic scroll events so waveform auto-scroll and clamped wider containers do not bounce back', () => {
+    const extContainer = document.createElement('div')
+    Object.defineProperty(extContainer, 'clientWidth', { value: 800, configurable: true })
+
+    let wsScroll = 0
+    const setScroll = jest.fn((px: number) => {
+      wsScroll = px
+    })
+    const ws = createEmitterWaveSurfer({
+      options: { fillParent: true, minPxPerSec: 200 },
+      getWidth: () => 400,
+      getScroll: () => wsScroll,
+      setScroll,
+    })
+    Object.defineProperty(ws.getWrapper(), 'offsetWidth', { value: 2000, configurable: true })
+
+    const plugin: any = SpectrogramPlugin.create({ container: extContainer })
+    plugin._init(ws as any)
+
+    const scrollEl = extContainer.firstElementChild as HTMLElement
+    Object.defineProperty(scrollEl, 'clientWidth', { value: 800, configurable: true })
+
+    let rawExtScroll = 0
+    Object.defineProperty(scrollEl, 'scrollLeft', {
+      get: () => rawExtScroll,
+      set: (value: number) => {
+        rawExtScroll = Math.max(0, Math.min(1200, value))
+      },
+      configurable: true,
+    })
+
+    ws.emit('redraw')
+
+    wsScroll = 4
+    ws.emit('scroll')
+    expect(scrollEl.scrollLeft).toBe(4)
+
+    wsScroll = 8
+    scrollEl.dispatchEvent(new Event('scroll'))
+    expect(setScroll).not.toHaveBeenCalled()
+    expect(wsScroll).toBe(8)
+
+    wsScroll = 1600
+    ws.emit('scroll')
+    expect(scrollEl.scrollLeft).toBe(1200)
+    scrollEl.dispatchEvent(new Event('scroll'))
+    expect(setScroll).not.toHaveBeenCalled()
+    expect(wsScroll).toBe(1600)
+
+    scrollEl.scrollLeft = 900
+    scrollEl.dispatchEvent(new Event('scroll'))
+    expect(setScroll).toHaveBeenCalledWith(900)
+    expect(wsScroll).toBe(900)
+
+    plugin.destroy()
+  })
+
+  it('sizes windowed external wrapper to the windowed timeline width when minPxPerSec is 0', () => {
+    const extContainer = document.createElement('div')
+    Object.defineProperty(extContainer, 'clientWidth', { value: 600, configurable: true })
+
+    const audio = createFakeAudioBuffer(new Float32Array(120 * 100), { sampleRate: 100 })
+    const ws = createEmitterWaveSurfer({
+      options: { fillParent: true, minPxPerSec: 0 },
+      getWidth: () => 600,
+      getScroll: () => 0,
+      setScroll: jest.fn(),
+      getDecodedData: () => audio,
+    })
+    Object.defineProperty(ws.getWrapper(), 'offsetWidth', { value: 600, configurable: true })
+
+    const plugin: any = SpectrogramPlugin.create({
+      container: extContainer,
+      rendering: 'windowed',
+      useWebWorker: false,
+    })
+    plugin._init(ws as any)
+
+    const scrollEl = extContainer.firstElementChild as HTMLElement
+    const wrapper = scrollEl.firstElementChild as HTMLElement
+    Object.defineProperty(scrollEl, 'clientWidth', { value: 600, configurable: true })
+
+    ws.emit('ready')
+
+    expect(wrapper.style.width).toBe('6000px')
+    expect(scrollEl.style.overflowX).toBe('auto')
+
+    plugin.destroy()
+  })
 })

@@ -590,6 +590,8 @@ export function spectrogramSetup(
   let container: HTMLElement | null = null
   let isExternalContainer = false
   let externalScrollContainer: HTMLElement | null = null
+  let lastSyncedScrollLeft: number | null = null
+  let lastSyncedWsScroll: number | null = null
 
   // Tolerant of a missing wavesurfer/wrapper (`?.` + `|| 0`, not a direct dereference): windowed
   // mode calls this far more eagerly than full mode (from timeupdate/scroll/redraw listeners,
@@ -608,17 +610,29 @@ export function spectrogramSetup(
     return ctx.wavesurfer?.options.fillParent ? Math.max(pxWidth, containerWidth) : pxWidth || containerWidth
   }
 
-  function syncScrollFromWavesurfer(): void {
+  function syncScrollFromWavesurfer(force = false): void {
     if (!externalScrollContainer || !ctx.wavesurfer?.getWrapper?.()?.offsetWidth) return
     const target = ctx.wavesurfer.getScroll?.() ?? 0
-    if (Math.abs(externalScrollContainer.scrollLeft - target) >= 1) {
+    if (!force && lastSyncedWsScroll !== null && Math.abs(target - lastSyncedWsScroll) < 0.5) {
+      return
+    }
+    lastSyncedWsScroll = null
+    const prev = externalScrollContainer.scrollLeft
+    if (Math.abs(prev - target) >= 1) {
       externalScrollContainer.scrollLeft = target
+      const actual = externalScrollContainer.scrollLeft
+      if (actual !== prev) {
+        lastSyncedScrollLeft = actual
+      }
     }
   }
 
   function syncExternalLayout(): void {
     if (!externalScrollContainer) return
-    const totalWidth = getWidth()
+    const baseWidth = getWidth()
+    const windowedWidth =
+      isWindowed && buffer?.duration ? Math.ceil(buffer.duration * frequencyCalculator.getWindowedPixelsPerSecond()) : 0
+    const totalWidth = Math.max(baseWidth, windowedWidth)
     const viewportWidth = externalScrollContainer.clientWidth || ctx.wavesurfer?.getWidth?.() || 0
     const scrollable =
       totalWidth > 0 && (viewportWidth > 0 ? totalWidth > viewportWidth : Boolean(ctx.wavesurfer?.options.minPxPerSec))
@@ -626,7 +640,7 @@ export function spectrogramSetup(
     wrapper.style.overflowX = 'hidden'
     wrapper.style.overflowY = 'hidden'
     externalScrollContainer.style.overflowX = scrollable ? 'auto' : 'hidden'
-    syncScrollFromWavesurfer()
+    syncScrollFromWavesurfer(true)
   }
 
   // Single source of truth for "should this render split its channels into separate rows":
@@ -703,8 +717,7 @@ export function spectrogramSetup(
       if (!externalScrollContainer) return ctx.wavesurfer
       return {
         getWidth: () => externalScrollContainer!.clientWidth || ctx.wavesurfer.getWidth(),
-        getScroll: () =>
-          ctx.wavesurfer.getWrapper()?.offsetWidth ? ctx.wavesurfer.getScroll() : externalScrollContainer!.scrollLeft,
+        getScroll: () => externalScrollContainer!.scrollLeft,
         on: (event, cb) => {
           const unsubWs = ctx.wavesurfer.on(event, cb)
           const unsubExt = ctx.scope.listen(externalScrollContainer!, 'scroll', () => cb())
@@ -717,7 +730,10 @@ export function spectrogramSetup(
     },
     raf: (fn) => ctx.scope.raf(fn),
     markDrawVersion: () => drawTracker.markDrawVersion(),
-    emitReady: () => ctx.emit('ready'),
+    emitReady: () => {
+      syncScrollFromWavesurfer(true)
+      ctx.emit('ready')
+    },
   })
 
   // The segment manager only exists in windowed mode; full mode never touches it. Timers go
@@ -1182,12 +1198,21 @@ export function spectrogramSetup(
     )
     externalScrollContainer.appendChild(wrapper)
     ctx.scope.add(() => externalScrollContainer?.remove())
-    ctx.scope.add(ctx.wavesurfer.on('scroll', syncScrollFromWavesurfer))
+    ctx.scope.add(ctx.wavesurfer.on('scroll', () => syncScrollFromWavesurfer()))
     ctx.scope.listen(externalScrollContainer, 'scroll', () => {
-      if (ctx.wavesurfer?.getWrapper?.()?.offsetWidth) {
-        const current = ctx.wavesurfer.getScroll?.() ?? 0
-        if (Math.abs(current - externalScrollContainer!.scrollLeft) >= 1) {
-          ctx.wavesurfer.setScroll?.(externalScrollContainer!.scrollLeft)
+      const scrollLeft = externalScrollContainer!.scrollLeft
+      const isProgrammatic = lastSyncedScrollLeft !== null && Math.abs(scrollLeft - lastSyncedScrollLeft) < 0.5
+      if (!isProgrammatic) {
+        lastSyncedScrollLeft = null
+        if (ctx.wavesurfer?.getWrapper?.()?.offsetWidth) {
+          const prev = ctx.wavesurfer.getScroll?.() ?? 0
+          if (Math.abs(prev - scrollLeft) >= 1) {
+            ctx.wavesurfer.setScroll?.(scrollLeft)
+            const actual = ctx.wavesurfer.getScroll?.() ?? 0
+            if (actual !== prev) {
+              lastSyncedWsScroll = actual
+            }
+          }
         }
       }
       if (isWindowed) {
@@ -1223,9 +1248,9 @@ export function spectrogramSetup(
     )
     ctx.scope.add(
       ctx.wavesurfer.on('ready', () => {
-        syncExternalLayout()
         const decodedData = ctx.wavesurfer?.getDecodedData()
         if (decodedData) windowedRenderer.startWindowedRender(decodedData)
+        syncExternalLayout()
       }),
     )
 
@@ -1233,9 +1258,9 @@ export function spectrogramSetup(
     // fired before this plugin was registered.
     if (ctx.wavesurfer.getDecodedData()) {
       ctx.scope.timeout(() => {
-        syncExternalLayout()
         const decodedData = ctx.wavesurfer?.getDecodedData()
         if (decodedData) windowedRenderer.startWindowedRender(decodedData)
+        syncExternalLayout()
       }, 0)
     }
   } else {
@@ -1249,7 +1274,10 @@ export function spectrogramSetup(
     // Trigger initial render after init. This ensures the spectrogram appears even if no
     // redraw event is fired.
     if (ctx.wavesurfer.getDecodedData()) {
-      ctx.scope.timeout(() => throttledRender(), 0)
+      ctx.scope.timeout(() => {
+        syncExternalLayout()
+        throttledRender()
+      }, 0)
     }
   }
 
