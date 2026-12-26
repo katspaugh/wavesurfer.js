@@ -375,6 +375,14 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     // Only one stop can be pending at a time: this one supersedes any earlier one
     this.cancelScheduledStop()
 
+    // At a rate of 0 (or negative), playback doesn't advance forward toward the stop, so
+    // scheduling on the AudioContext clock would pass Infinity/NaN (or a reversed delay)
+    // to stop(). Keep it until the rate changes (same as playUntil()).
+    if (this._playbackRate <= 0) {
+      this.haltedStopTime = timeSeconds
+      return
+    }
+
     // The stop is scheduled on the AudioContext clock, so convert the remaining
     // media time to real time via the playback rate
     const delay = (timeSeconds - this.currentTime) / this._playbackRate

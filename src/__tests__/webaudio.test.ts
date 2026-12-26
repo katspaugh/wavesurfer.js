@@ -348,6 +348,56 @@ describe('WebAudioPlayer', () => {
       expect(resumed.bufferSource.stop).toHaveBeenLastCalledWith(106)
     })
 
+    test('stopAt called at a playback rate of 0 waits until the rate becomes positive', () => {
+      const { audioContext, bufferSource } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+
+      // Real AudioScheduledSourceNode.stop() rejects non-finite times (Infinity / NaN)
+      bufferSource.stop.mockImplementation((when?: number) => {
+        if (when !== undefined && !Number.isFinite(when)) {
+          throw new TypeError('The provided double value is non-finite.')
+        }
+      })
+
+      audioContext.currentTime = 100
+      player.playbackRate = 0
+      player.play()
+
+      // Calling stopAt() while halted must not schedule stop(Infinity) or stop(NaN)
+      expect(() => player.stopAt(5)).not.toThrow()
+      expect(bufferSource.stop).not.toHaveBeenCalled()
+
+      // Calling stopAt() at the exact current position must not schedule stop(NaN)
+      expect(() => player.stopAt(0)).not.toThrow()
+      expect(bufferSource.stop).not.toHaveBeenCalled()
+
+      // Update the target while still halted; the latest target wins once resumed
+      expect(() => player.stopAt(4)).not.toThrow()
+      expect(bufferSource.stop).not.toHaveBeenCalled()
+
+      const resumed = nextBufferSource()
+      ;(audioContext.createBufferSource as jest.Mock).mockReturnValueOnce(resumed.bufferSource)
+      audioContext.currentTime = 102
+      player.playbackRate = 1
+
+      expect(resumed.bufferSource.stop).toHaveBeenLastCalledWith(106)
+    })
+
+    test('stopAt called while paused at a playback rate of 0 does not retain a pending stop', () => {
+      const { audioContext, bufferSource } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+
+      player.playbackRate = 0
+      player.stopAt(5)
+
+      player.playbackRate = 1
+      player.play()
+
+      expect(bufferSource.stop).not.toHaveBeenCalled()
+    })
+
     test('stopAt reports exactly the stop position after the buffer ends', () => {
       const { audioContext, dispatchEnded } = createMockAudioContext()
       const player = new WebAudioPlayer(audioContext)
