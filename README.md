@@ -92,6 +92,7 @@ We maintain a number of official plugins that add various extra features:
  * [Record](https://wavesurfer.xyz/examples/?record.js) – records audio from the microphone and renders a waveform
  * [Spectrogram](https://wavesurfer.xyz/examples/?spectrogram.js) – visualization of an audio frequency spectrum (written by @akreal)
  * [Hover](https://wavesurfer.xyz/examples/?hover.js) – shows a vertical line and timestmap on waveform hover
+ * [Colorize](https://wavesurfer.xyz/examples/?colorize.js) – colors the waveform by the frequency of the sound
 
 ## Advanced / reactive API
 
