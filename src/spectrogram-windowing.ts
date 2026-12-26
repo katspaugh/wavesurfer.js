@@ -126,6 +126,8 @@ export class SegmentManager {
   // longer has a key pointing at it) if it has. Ported from the pre-unification windowed
   // plugin's `isRendering` flag.
   private isRendering = false
+  // Counts the resets, so that work still in flight for the previous buffer can tell it is outdated.
+  private generation = 0
   // Dirty flag set by a call that got bailed out by isRendering above: without it, that call's
   // work is dropped for good - once the in-flight renderVisibleWindow() finishes, nothing
   // re-checks whether the viewport/deps moved on while it was busy, so a scroll (or zoom, or
@@ -234,6 +236,7 @@ export class SegmentManager {
   async generateSegments(startTime: number, endTime: number): Promise<void> {
     const totalAudioDuration = this.deps.getBufferDuration()
     if (totalAudioDuration === null) return
+    const { generation } = this
 
     const pixelsPerSec = this.deps.getPixelsPerSecond()
     const containerWidth = this.deps.getWidth()
@@ -305,6 +308,9 @@ export class SegmentManager {
         const frequencies = await this.deps.computeSegmentFrequencies(segmentStart, segmentEnd)
         if (this.deps.isDisposed()) return
 
+        // A new buffer was loaded while we were computing: these are the frequencies of the old one
+        if (generation !== this.generation) return
+
         // The zoom may have moved more than 2x while we were computing. Kept, this result would
         // be stretched yet count as coverage, so the render every zoom schedules would skip its
         // range; stop here and leave the range to that render, at the current zoom.
@@ -341,6 +347,7 @@ export class SegmentManager {
           if (this.segments.get(segmentKey) !== segment) {
             segment.canvas?.remove()
           }
+          if (generation !== this.generation) return
         }
 
         emitSegmentProgress()
@@ -497,6 +504,7 @@ export class SegmentManager {
       return
     }
 
+    const { generation } = this
     const segmentStart = this.nextProgressiveSegmentTime
     const segmentEnd = Math.min(segmentStart + PROGRESSIVE_SEGMENT_SECONDS, totalDuration)
 
@@ -516,6 +524,8 @@ export class SegmentManager {
     // Re-check after the await: destroy() or stopProgressiveLoading() may have run while we
     // were awaiting, and must not be undone by re-arming the timer below
     if (this.deps.isDisposed() || !this.isProgressiveLoading) return
+    // The loader has started over for a new buffer, and must not continue from this position
+    if (generation !== this.generation) return
 
     // Background loading has no renderVisibleWindow to enforce the cap, so evict here too -
     // anchored on the current view (not the segment we just loaded) so background fill
@@ -558,6 +568,7 @@ export class SegmentManager {
 
   /** Reset all segment/progress state for a fresh render (e.g. a new buffer was loaded). */
   reset(): void {
+    this.generation++
     this.stopProgressiveLoading()
     this.clearAllSegments()
     this.nextProgressiveSegmentTime = 0
