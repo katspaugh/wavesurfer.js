@@ -105,6 +105,9 @@ const VIEWPORT_BUFFER_MAX_SECONDS = 2
 const VIEWPORT_BUFFER_FALLBACK_SECONDS = 1
 const VIEWPORT_BUFFER_LARGE_VISIBLE_DURATION_SECONDS = 30
 
+/** The exact times: rounded, the short segments of a high zoom would share a key and never be drawn. */
+const getSegmentKey = (startTime: number, endTime: number) => `${startTime}_${endTime}`
+
 export class SegmentManager {
   readonly segments = new Map<string, FrequencySegment>()
   isProgressiveLoading = false
@@ -291,7 +294,7 @@ export class SegmentManager {
       for (let time = range.start; time < range.end; time += segmentDuration) {
         const segmentStart = time
         const segmentEnd = Math.min(time + segmentDuration, range.end, totalAudioDuration)
-        const segmentKey = `${Math.floor(segmentStart * 10)}_${Math.floor(segmentEnd * 10)}`
+        const segmentKey = getSegmentKey(segmentStart, segmentEnd)
 
         // Double-check if segment already exists (shouldn't happen but be safe)
         if (this.segments.has(segmentKey)) {
@@ -497,7 +500,7 @@ export class SegmentManager {
     const segmentStart = this.nextProgressiveSegmentTime
     const segmentEnd = Math.min(segmentStart + PROGRESSIVE_SEGMENT_SECONDS, totalDuration)
 
-    const segmentKey = `${Math.floor(segmentStart * 10)}_${Math.floor(segmentEnd * 10)}`
+    const segmentKey = getSegmentKey(segmentStart, segmentEnd)
     const isAlreadyLoaded = this.segments.has(segmentKey)
 
     if (!isAlreadyLoaded) {
