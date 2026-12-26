@@ -823,6 +823,48 @@ describe('renderFrequencySegment devicePixelRatio scaling', () => {
   })
 })
 
+describe('SegmentManager reset for a new buffer', () => {
+  it('drops the frequencies of the old buffer that arrive after the reset, and renders the new one', async () => {
+    const pending: Array<(frequencies: Uint8Array[][]) => void> = []
+    const manager = new SegmentManager(
+      makeDeps({ computeSegmentFrequencies: () => new Promise((resolve) => pending.push(resolve)) }),
+    )
+    const oldFrequencies = [[new Uint8Array([1])]]
+    const newFrequencies = [[new Uint8Array([2])]]
+
+    const rendering = manager.renderVisibleWindow()
+    manager.reset()
+    void manager.renderVisibleWindow()
+    pending[0](oldFrequencies)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect(manager.segments.size).toBe(0)
+
+    // The render asked for after the reset still runs
+    expect(pending).toHaveLength(2)
+    pending[1](newFrequencies)
+    await new Promise((resolve) => setTimeout(resolve))
+    expect([...manager.segments.values()].map((segment) => segment.frequencies)).toContain(newFrequencies)
+
+    pending.slice(2).forEach((resolve) => resolve(newFrequencies))
+    await rendering
+  })
+
+  it('does not let progressive loading of the old buffer move the position in the new one', async () => {
+    const pending: Array<(frequencies: Uint8Array[][]) => void> = []
+    const deps = makeDeps({ computeSegmentFrequencies: () => new Promise((resolve) => pending.push(resolve)) })
+    const manager = new SegmentManager(deps, { progressiveLoading: true })
+    manager.startProgressiveLoading()
+    const loading = manager.progressiveLoadNextSegment()
+
+    manager.reset()
+    manager.startProgressiveLoading()
+    pending[0]([[new Uint8Array([1])]])
+    await loading
+
+    expect(manager.getLoadingProgress()).toBe(0)
+  })
+})
+
 describe('SegmentManager zoom changes', () => {
   it('flags a refresh once the zoom is more than 2x from the one a segment was computed at, in however many steps', async () => {
     const manager = new SegmentManager(makeDeps())
