@@ -858,14 +858,15 @@ class Renderer {
       this.scrollContainer.style.width = ''
     }
 
-    // Keep the zoomed waveform out of a flex row's minimum width. Other
-    // layouts can depend on the waveform for their intrinsic width.
+    // A growing flex item gets its width from the row. Other layouts may
+    // need the waveform's intrinsic width to size the container.
     const parent = this.parent.parentElement
     const style = this.options.fillParent && this.options.width == null && parent ? getComputedStyle(parent) : null
-    const inFlexRow =
+    const growsInRow =
       (style?.display === 'flex' || style?.display === 'inline-flex') &&
-      (style.flexDirection === 'row' || style.flexDirection === 'row-reverse')
-    this.scrollContainer.style.contain = inFlexRow ? 'inline-size' : ''
+      (style.flexDirection === 'row' || style.flexDirection === 'row-reverse') &&
+      getComputedStyle(this.parent).flexGrow !== '0'
+    this.scrollContainer.style.contain = growsInRow ? 'inline-size' : ''
 
     // Determine the width of the waveform
     const pixelRatio = this.getPixelRatio()
@@ -883,6 +884,9 @@ class Renderer {
 
     // Set the width of the wrapper
     this.wrapper.style.width = useParentWidth ? '100%' : `${scrollWidth}px`
+    // A percentage alone loses the waveform's intrinsic width on the next resize.
+    this.wrapper.style.minWidth =
+      useParentWidth && scrollWidth > 0 && this.options.width == null ? `${scrollWidth}px` : ''
     this.canvasWrapper.style.setProperty('--waveform-width', `${width / pixelRatio}px`)
 
     // Set additional styles

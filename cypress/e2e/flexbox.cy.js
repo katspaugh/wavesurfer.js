@@ -44,6 +44,26 @@ describe('Waveform sizing', () => {
     })
   })
 
+  it('preserves the intrinsic width of a flex item without flex-grow', () => {
+    cy.window().then(async (win) => {
+      const row = win.document.querySelector('#waveform')
+      row.style.display = 'flex'
+      row.innerHTML = '<div></div><div style="width: 80px; flex: none"></div>'
+
+      const wavesurfer = win.WaveSurfer.create({
+        container: row.firstElementChild,
+        peaks: [new Float32Array(10000).fill(0.5)],
+        duration: 10,
+        minPxPerSec: 400,
+      })
+      await new Promise((resolve) => wavesurfer.once('ready', resolve))
+
+      expect(wavesurfer.getWidth()).to.equal(4000)
+      wavesurfer.zoom(200)
+      expect(wavesurfer.getWidth()).to.equal(2000)
+    })
+  })
+
   it('preserves the intrinsic width of a growing item in a centered flex column', () => {
     cy.window().then(async (win) => {
       const column = win.document.querySelector('#waveform')
