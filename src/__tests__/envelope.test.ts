@@ -30,6 +30,27 @@ describe('EnvelopePlugin volume interpolation', () => {
     document.body.innerHTML = ''
   })
 
+  it('keeps the order of points at the same time in setPoints and addPoint', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+
+    // The volume jumps from 0.2 to 1 at 5 seconds
+    const points = [
+      { time: 2, volume: 0.2 },
+      { time: 5, volume: 0.2 },
+      { time: 5, volume: 1 },
+      { time: 8, volume: 1 },
+    ]
+    plugin.setPoints(points)
+    expect(plugin.getPoints().map((point) => point.volume)).toEqual([0.2, 0.2, 1, 1])
+
+    ws.emit('timeupdate', 3.5)
+    expect(plugin.getCurrentVolume()).toBe(0.2)
+    ws.emit('timeupdate', 6.5)
+    expect(plugin.getCurrentVolume()).toBe(1)
+  })
+
   it('interpolates linearly between two points', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create({
@@ -162,6 +183,38 @@ describe('EnvelopePlugin initialization and options', () => {
     const circle = svg.querySelector('ellipse') as SVGEllipseElement
     expect(circle).toBeTruthy()
     expect(circle.getAttribute('rx')).toBe('0')
+  })
+
+  it('draws points at nearly the same time in the order of the list', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create({ points: [] })
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg)
+    // Browsers keep x as a 32-bit float
+    svg.createSVGPoint = () => {
+      let x = 0
+      return {
+        y: 0,
+        get x() {
+          return x
+        },
+        set x(value: number) {
+          x = Math.fround(value)
+        },
+      } as SVGPoint
+    }
+
+    plugin.addPoint({ time: 3.34, volume: 0.2 })
+    plugin.addPoint({ time: 3.34, volume: 1 })
+    plugin.addPoint({ time: 5.00000001, volume: 0.6 })
+    plugin.addPoint({ time: 5, volume: 0.4 })
+
+    const { points } = svg.querySelector('polyline') as SVGPolylineElement
+    const line = Array.from(points).map((point) => Math.round(point.y))
+    expect(line).toEqual([100, 80, 0, 60, 40, 100])
+    expect(plugin.getPoints().map((point) => point.volume)).toEqual([0.2, 1, 0.4, 0.6])
   })
 
   it('keeps envelope strokes and point dragging stable when zoom changes the SVG size', () => {
