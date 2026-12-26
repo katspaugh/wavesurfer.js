@@ -325,6 +325,12 @@ describe('Renderer', () => {
     expect((renderer as any).options.minPxPerSec).toBe(20)
   })
 
+  test('the cursor has a color when progressColor is a gradient', async () => {
+    renderer.setOptions({ ...(renderer as any).options, cursorColor: undefined, progressColor: ['red', 'blue'] })
+    await renderer.render(createAudioBuffer([[0, 0.5, -0.5]]))
+    expect((renderer as any).cursor.style.backgroundColor).toBe('red')
+  })
+
   test('wavesurfer.setOptions with new peaks or a new duration draws them', async () => {
     const renderFunction = jest.fn()
     const ws = WaveSurfer.create({ container, minPxPerSec: 50, renderFunction })

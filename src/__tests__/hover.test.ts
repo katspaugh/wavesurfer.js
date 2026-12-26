@@ -55,6 +55,15 @@ describe('HoverPlugin', () => {
     jest.clearAllMocks()
   })
 
+  test('draws the line in a color of a gradient progressColor', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createWaveSurfer(container, 10)
+    Object.assign(wavesurfer.options, { progressColor: ['red', 'blue'] })
+    HoverPlugin.create()._init(wavesurfer as any)
+
+    expect(container.querySelector<HTMLElement>('[part="hover"]')!.style.borderLeftColor).toBe('red')
+  })
+
   test('passes the current wavesurfer duration to formatTimeCallback', () => {
     const container = document.createElement('div')
     const formatTimeCallback = jest.fn((seconds: number) => `${seconds}`)

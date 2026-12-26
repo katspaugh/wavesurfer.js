@@ -897,7 +897,7 @@ class Renderer {
     // Set additional styles
     this.scrollContainer.style.overflowX = this.isScrollable.value ? 'auto' : 'hidden'
     this.scrollContainer.classList.toggle('noScrollbar', !!this.options.hideScrollbar)
-    this.cursor.style.backgroundColor = `${this.options.cursorColor || this.options.progressColor}`
+    this.cursor.style.backgroundColor = utils.resolveCursorColor(this.options)
     this.cursor.style.width = `${this.options.cursorWidth}px`
 
     // Layout is now settled (wrapper width + scrollContainer overflow both

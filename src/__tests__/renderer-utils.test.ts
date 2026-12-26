@@ -18,6 +18,7 @@ import {
   resolveBarYPosition,
   resolveChannelHeight,
   resolveColorValue,
+  resolveCursorColor,
   roundToHalfAwayFromZero,
   shouldClearCanvases,
   shouldRenderBars,
@@ -307,6 +308,22 @@ describe('renderer-utils', () => {
 
     it('returns false when bars are not configured', () => {
       expect(shouldRenderBars(options)).toBe(false)
+    })
+  })
+
+  describe('resolveCursorColor', () => {
+    it('prefers the cursor color', () => {
+      expect(resolveCursorColor({ cursorColor: 'red', progressColor: ['blue', 'green'] })).toBe('red')
+    })
+
+    it('uses one color of the progress color', () => {
+      expect(resolveCursorColor({ progressColor: 'blue' })).toBe('blue')
+      expect(resolveCursorColor({ progressColor: ['blue', 'green'] })).toBe('blue')
+    })
+
+    it('uses the default color when the progress color has no readable color', () => {
+      expect(resolveCursorColor({ progressColor: [] })).toBe('#555')
+      expect(resolveCursorColor({ progressColor: {} as CanvasGradient })).toBe('#555')
     })
   })
 
