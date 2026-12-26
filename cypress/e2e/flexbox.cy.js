@@ -28,6 +28,17 @@ describe('Waveform sizing', () => {
       await resized
       expect(wavesurfer.getWidth()).to.equal(300)
 
+      const collapsed = new Promise((resolve) => wavesurfer.once('resize', resolve))
+      row.style.width = '81px'
+      await collapsed
+      expect(wavesurfer.getWidth()).to.equal(1)
+      expect(row.scrollWidth).to.equal(81)
+
+      const expanded = new Promise((resolve) => wavesurfer.once('resize', resolve))
+      row.style.width = '600px'
+      await expanded
+      expect(wavesurfer.getWidth()).to.equal(520)
+
       wavesurfer.setOptions({ fillParent: false })
       expect(wavesurfer.getWidth()).to.equal(4000)
     })

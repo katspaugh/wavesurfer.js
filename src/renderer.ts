@@ -865,9 +865,11 @@ class Renderer {
     // Determine the width of the waveform
     const pixelRatio = this.getPixelRatio()
     const parentWidth = this.scrollContainer.clientWidth - this.containerInlinePadding
-    // A shrink-to-fit parent (e.g. an inline block) needs the waveform's
-    // intrinsic width if containment leaves only the host's minimum.
-    if (parentWidth <= MIN_HOST_WIDTH) this.scrollContainer.style.contain = ''
+    // An inline block can depend on the waveform for its intrinsic width.
+    // A growing flex item, however, can be allocated just the host minimum.
+    if (parentWidth <= MIN_HOST_WIDTH && getComputedStyle(this.parent).flexGrow === '0') {
+      this.scrollContainer.style.contain = ''
+    }
 
     const { scrollWidth, isScrollable, useParentWidth, width } = utils.calculateWaveformLayout({
       duration: audioData.duration,
