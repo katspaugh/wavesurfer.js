@@ -44,10 +44,28 @@ describe('Waveform sizing', () => {
     })
   })
 
+  it('preserves the intrinsic width of a growing item in a centered flex column', () => {
+    cy.window().then(async (win) => {
+      const column = win.document.querySelector('#waveform')
+      column.style.cssText = 'display: flex; flex-direction: column; align-items: center; width: 600px'
+      column.innerHTML = '<div style="flex: 1"></div>'
+      const wavesurfer = win.WaveSurfer.create({
+        container: column.firstElementChild,
+        peaks: [new Float32Array(10000).fill(0.5)],
+        duration: 10,
+        minPxPerSec: 400,
+      })
+      await new Promise((resolve) => wavesurfer.once('ready', resolve))
+
+      expect(wavesurfer.getWidth()).to.equal(4000)
+    })
+  })
+
   it('preserves the intrinsic width of an inline block when zooming', () => {
     cy.window().then(async (win) => {
       const container = win.document.querySelector('#waveform')
       container.style.cssText = 'display: inline-block'
+      container.innerHTML = '<div style="width: 100px"></div>'
       const wavesurfer = win.WaveSurfer.create({
         container,
         peaks: [new Float32Array(10000).fill(0.5)],

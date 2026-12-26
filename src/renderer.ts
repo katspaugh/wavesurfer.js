@@ -19,7 +19,6 @@ const SMOOTH_SCROLL_MAX_DELTA = 10
 const LOW_ZOOM_PIXELS_PER_SECOND_THRESHOLD = SMOOTH_SCROLL_MAX_DELTA * SMOOTH_SCROLL_FPS
 const DRAG_EDGE_SIZE = 50
 const DRAG_MAX_SCROLL_SPEED = 30
-const MIN_HOST_WIDTH = 1
 
 class Renderer {
   private options: WaveSurferOptions
@@ -317,7 +316,7 @@ class Renderer {
       <style${cspNonce ? ` nonce="${cspNonce}"` : ''}>
         :host {
           user-select: none;
-          min-width: ${MIN_HOST_WIDTH}px;
+          min-width: 1px;
         }
         :host audio {
           display: block;
@@ -859,18 +858,18 @@ class Renderer {
       this.scrollContainer.style.width = ''
     }
 
-    // When filling the parent, keep the zoomed waveform out of a flex item's minimum width.
-    this.scrollContainer.style.contain = this.options.fillParent && this.options.width == null ? 'inline-size' : ''
+    // Keep the zoomed waveform out of a flex row's minimum width. Other
+    // layouts can depend on the waveform for their intrinsic width.
+    const parent = this.parent.parentElement
+    const style = this.options.fillParent && this.options.width == null && parent ? getComputedStyle(parent) : null
+    const inFlexRow =
+      (style?.display === 'flex' || style?.display === 'inline-flex') &&
+      (style.flexDirection === 'row' || style.flexDirection === 'row-reverse')
+    this.scrollContainer.style.contain = inFlexRow ? 'inline-size' : ''
 
     // Determine the width of the waveform
     const pixelRatio = this.getPixelRatio()
     const parentWidth = this.scrollContainer.clientWidth - this.containerInlinePadding
-    // An inline block can depend on the waveform for its intrinsic width.
-    // A growing flex item, however, can be allocated just the host minimum.
-    if (parentWidth <= MIN_HOST_WIDTH && getComputedStyle(this.parent).flexGrow === '0') {
-      this.scrollContainer.style.contain = ''
-    }
-
     const { scrollWidth, isScrollable, useParentWidth, width } = utils.calculateWaveformLayout({
       duration: audioData.duration,
       minPxPerSec: this.options.minPxPerSec || 0,

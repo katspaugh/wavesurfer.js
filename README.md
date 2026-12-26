@@ -162,7 +162,7 @@ See [this example](https://wavesurfer.xyz/examples/?styling.js) to play around w
 
 ### Flexbox containers
 
-With the default width and `fillParent: true`, a zoomed waveform scrolls inside its flex item.
+With the default width and `fillParent: true`, a zoomed waveform scrolls inside its flex item in a row.
 If other content or a custom width keeps the item from shrinking, set `min-width: 0` on the flex item.
 
 ```html
