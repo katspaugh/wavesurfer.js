@@ -673,3 +673,92 @@ describe('full mode canvas rendering cosmetics', () => {
     ])
   })
 })
+
+describe('external container zoom and scroll sync (#4023)', () => {
+  it('resizes wrapper width and scrolls in sync when wavesurfer zooms in a separate container', () => {
+    const extContainer = document.createElement('div')
+    Object.defineProperty(extContainer, 'clientWidth', { value: 600, configurable: true })
+
+    let scrollPos = 0
+    const setScroll = jest.fn((px: number) => {
+      scrollPos = px
+    })
+    const ws = createEmitterWaveSurfer({
+      options: { fillParent: true, minPxPerSec: 0 },
+      getWidth: () => 600,
+      getScroll: () => scrollPos,
+      setScroll,
+    })
+
+    const plugin: any = SpectrogramPlugin.create({ container: extContainer })
+    plugin._init(ws as any)
+
+    const scrollEl = extContainer.firstElementChild as HTMLElement
+    const wrapper = scrollEl.firstElementChild as HTMLElement
+    Object.defineProperty(scrollEl, 'clientWidth', { value: 600, configurable: true })
+
+    expect(wrapper.style.width).toBe('100%')
+    expect(scrollEl.style.overflowX).toBe('hidden')
+
+    Object.defineProperty(ws.getWrapper(), 'offsetWidth', { value: 2400, configurable: true })
+    ws.options = { fillParent: true, minPxPerSec: 200 }
+    scrollPos = 300
+    ws.emit('redraw')
+
+    expect(wrapper.style.width).toBe('2400px')
+    expect(scrollEl.style.overflowX).toBe('auto')
+    expect(scrollEl.scrollLeft).toBe(300)
+
+    scrollPos = 550
+    ws.emit('scroll')
+    expect(scrollEl.scrollLeft).toBe(550)
+
+    scrollEl.scrollLeft = 720
+    scrollEl.dispatchEvent(new Event('scroll'))
+    expect(setScroll).toHaveBeenCalledWith(720)
+
+    Object.defineProperty(ws.getWrapper(), 'offsetWidth', { value: 600, configurable: true })
+    ws.options = { fillParent: true, minPxPerSec: 0 }
+    scrollPos = 0
+    ws.emit('redraw')
+
+    expect(wrapper.style.width).toBe('100%')
+    expect(scrollEl.style.overflowX).toBe('hidden')
+    expect(scrollEl.scrollLeft).toBe(0)
+
+    plugin.destroy()
+    expect(extContainer.children.length).toBe(0)
+  })
+
+  it('zooms in an external container even when the wavesurfer container is hidden (offsetWidth 0)', () => {
+    const extContainer = document.createElement('div')
+    Object.defineProperty(extContainer, 'clientWidth', { value: 500, configurable: true })
+
+    const ws = createEmitterWaveSurfer({
+      options: { fillParent: true, minPxPerSec: 200 },
+      getWidth: () => 0,
+      getScroll: () => 0,
+      setScroll: jest.fn(),
+    })
+    Object.defineProperty(ws.getWrapper(), 'offsetWidth', { value: 0, configurable: true })
+    ws.getWrapper().style.width = '1800px'
+
+    const plugin: any = SpectrogramPlugin.create({ container: extContainer })
+    plugin._init(ws as any)
+
+    const scrollEl = extContainer.firstElementChild as HTMLElement
+    const wrapper = scrollEl.firstElementChild as HTMLElement
+    Object.defineProperty(scrollEl, 'clientWidth', { value: 500, configurable: true })
+    ws.emit('redraw')
+
+    expect(wrapper.style.width).toBe('1800px')
+    expect(scrollEl.style.overflowX).toBe('auto')
+
+    ws.getWrapper().style.width = '100%'
+    ws.options = { fillParent: true, minPxPerSec: 0 }
+    ws.emit('redraw')
+
+    expect(wrapper.style.width).toBe('100%')
+    expect(scrollEl.style.overflowX).toBe('hidden')
+  })
+})
