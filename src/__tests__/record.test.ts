@@ -511,9 +511,17 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
 
         // The paused recording is now the media source
         wavesurfer.getDuration = () => 0.5
+        wavesurfer.load.mockClear()
         plugin.resumeRecording()
         drawWaveform()
+        await flushMicrotasks()
         expect(wavesurfer.options).toMatchObject({ interact: false, minPxPerSec: 100 })
+        // Only a load clears it, for the preview to be 5 seconds long again
+        expect(wavesurfer.load).toHaveBeenCalledTimes(1)
+        expect(wavesurfer.load).toHaveBeenCalledWith('', [expect.anything()], 5)
+
+        drawWaveform()
+        expect(wavesurfer.load).toHaveBeenCalledTimes(1)
 
         plugin.stopRecording()
         await flushMicrotasks()
