@@ -19,6 +19,7 @@ const SMOOTH_SCROLL_MAX_DELTA = 10
 const LOW_ZOOM_PIXELS_PER_SECOND_THRESHOLD = SMOOTH_SCROLL_MAX_DELTA * SMOOTH_SCROLL_FPS
 const DRAG_EDGE_SIZE = 50
 const DRAG_MAX_SCROLL_SPEED = 30
+const MIN_HOST_WIDTH = 1
 
 class Renderer {
   private options: WaveSurferOptions
@@ -316,7 +317,7 @@ class Renderer {
       <style${cspNonce ? ` nonce="${cspNonce}"` : ''}>
         :host {
           user-select: none;
-          min-width: 1px;
+          min-width: ${MIN_HOST_WIDTH}px;
         }
         :host audio {
           display: block;
@@ -864,6 +865,10 @@ class Renderer {
     // Determine the width of the waveform
     const pixelRatio = this.getPixelRatio()
     const parentWidth = this.scrollContainer.clientWidth - this.containerInlinePadding
+    // A shrink-to-fit parent (e.g. an inline block) needs the waveform's
+    // intrinsic width if containment leaves only the host's minimum.
+    if (parentWidth <= MIN_HOST_WIDTH) this.scrollContainer.style.contain = ''
+
     const { scrollWidth, isScrollable, useParentWidth, width } = utils.calculateWaveformLayout({
       duration: audioData.duration,
       minPxPerSec: this.options.minPxPerSec || 0,

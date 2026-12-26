@@ -27,10 +27,13 @@ describe('Waveform sizing', () => {
       row.style.width = '380px'
       await resized
       expect(wavesurfer.getWidth()).to.equal(300)
+
+      wavesurfer.setOptions({ fillParent: false })
+      expect(wavesurfer.getWidth()).to.equal(4000)
     })
   })
 
-  it('allows the waveform to size its container when fillParent is turned off', () => {
+  it('preserves the intrinsic width of an inline block when zooming', () => {
     cy.window().then(async (win) => {
       const container = win.document.querySelector('#waveform')
       container.style.cssText = 'display: inline-block'
@@ -42,8 +45,9 @@ describe('Waveform sizing', () => {
       })
       await new Promise((resolve) => wavesurfer.once('ready', resolve))
 
-      wavesurfer.setOptions({ fillParent: false })
-      expect(container.clientWidth).to.equal(4000)
+      expect(wavesurfer.getWidth()).to.equal(4000)
+      wavesurfer.zoom(200)
+      expect(wavesurfer.getWidth()).to.equal(2000)
     })
   })
 })
