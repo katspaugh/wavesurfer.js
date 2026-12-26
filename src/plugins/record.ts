@@ -119,7 +119,7 @@ type RecordHost = {
    * Subscribe to the plugin's own 'record-end'. A real subscription, so it runs in
    * subscription order among the app's listeners, and destroy() (unAll) drops it.
    */
-  onceRecordEnd: (listener: RecordEndListener) => () => void
+  onRecordEnd: (listener: RecordEndListener) => () => void
   /** The 'record-end' listeners subscribed right now, in subscription order */
   recordEndListeners: () => RecordEndListener[]
 }
@@ -471,6 +471,8 @@ function setupRecord(
         // stopMic()/destroy() call) -- a domain-event reaction, not a
         // teardown resource, so it stays wired through the plugin's own
         // 'record-end' (see startMic()).
+        // The recorder's stop event is queued: another recording may be using the microphone by now
+        if (isActive()) return
         isWaveformPaused = true
         stopMic()
       },
@@ -509,7 +511,7 @@ function setupRecord(
     scrollingFrameCount = 0
     const newMicStream = renderMicStream(newStream)
     micStream = newMicStream
-    unsubscribeRecordEnd = host.onceRecordEnd(newMicStream.onEnd)
+    unsubscribeRecordEnd = host.onRecordEnd(newMicStream.onEnd)
     stream = newStream
 
     // Detect the capture device disappearing mid-session (e.g. a Bluetooth
@@ -639,6 +641,8 @@ function setupRecord(
 
       // The pause event is queued: the recording may have resumed or stopped since
       if (ev === 'record-pause' && recorder.state !== 'paused') return
+      // So is the stop event: don't replace the preview of a recording that has started since
+      if (ev === 'record-end' && isActive()) return
 
       if (options.renderRecordedAudio) {
         applyOriginalOptionsIfNeeded()
@@ -653,7 +657,12 @@ function setupRecord(
 
     recorder.onpause = () => emitWithBlob('record-pause')
 
-    recorder.onstop = () => emitWithBlob('record-end')
+    recorder.onstop = () => {
+      // The recorder also stops on its own when its tracks are stopped, by stopMic() or by the app.
+      // Leave the progress running if another recording has started since.
+      if (!isActive()) frameScheduler.stop()
+      emitWithBlob('record-end')
+    }
 
     recorder.start(options.mediaRecorderTimeslice)
     lastStartTime = performance.now()
@@ -768,7 +777,7 @@ class RecordPlugin extends Defined {
     }
     super(pluginOptions)
     hosts.set(pluginOptions, {
-      onceRecordEnd: (listener) => this.once('record-end', listener),
+      onRecordEnd: (listener) => this.on('record-end', listener),
       recordEndListeners: () => [...this.recordEndListeners],
     })
     super.onInit()
