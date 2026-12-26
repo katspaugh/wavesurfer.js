@@ -83,6 +83,9 @@ class Player {
     this._playbackRate = signal(this.media.playbackRate || 1)
     this._seeking = signal(false)
 
+    // The app's own media may already be loaded or playing
+    if (this.isExternalMedia) this.syncState()
+
     // Setup reactive media event handlers
     this.setupReactiveMediaEvents()
 
@@ -111,6 +114,19 @@ class Player {
         ),
       )
     }
+  }
+
+  /** Read the state of a media whose earlier events were not heard */
+  private syncState() {
+    const { media } = this
+    this._isPlaying.set(this.isPlaying())
+    this._currentTime.set(media.currentTime || 0)
+    // Until the media knows its duration, the one of the decoded audio stays valid
+    if (media.duration) this._duration.set(media.duration)
+    this._volume.set(media.volume)
+    this._muted.set(media.muted)
+    this._playbackRate.set(media.playbackRate || 1)
+    this._seeking.set(!!media.seeking)
   }
 
   /**
@@ -349,6 +365,7 @@ class Player {
 
     // Reinitialize reactive event listeners on the new media element
     this.setupReactiveMediaEvents()
+    this.syncState()
   }
 
   private isReady(): boolean {
