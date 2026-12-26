@@ -30,6 +30,27 @@ describe('EnvelopePlugin volume interpolation', () => {
     document.body.innerHTML = ''
   })
 
+  it('keeps the order of points at the same time in setPoints and addPoint', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+
+    // The volume jumps from 0.2 to 1 at 5 seconds
+    const points = [
+      { time: 2, volume: 0.2 },
+      { time: 5, volume: 0.2 },
+      { time: 5, volume: 1 },
+      { time: 8, volume: 1 },
+    ]
+    plugin.setPoints(points)
+    expect(plugin.getPoints().map((point) => point.volume)).toEqual([0.2, 0.2, 1, 1])
+
+    ws.emit('timeupdate', 3.5)
+    expect(plugin.getCurrentVolume()).toBe(0.2)
+    ws.emit('timeupdate', 6.5)
+    expect(plugin.getCurrentVolume()).toBe(1)
+  })
+
   it('interpolates linearly between two points', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create({

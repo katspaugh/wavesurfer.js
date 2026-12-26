@@ -262,7 +262,7 @@ class Polyline {
 
     const circle = this.createCircle(x, y)
     const { points } = svg.querySelector('polyline') as SVGPolylineElement
-    const newIndex = Array.from(points).findIndex((point) => point.x >= x)
+    const newIndex = Array.from(points).findIndex((point) => point.x > x)
     // The first and last points are the ends of the line, a point past the end of the track goes before the last one
     const svgIndex = newIndex === -1 ? points.numberOfItems - 1 : Math.max(newIndex, 1)
     points.insertItemBefore(newPoint, svgIndex)
@@ -460,8 +460,9 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
       if (ctx.scope.disposed) return
       if (!point.id) point.id = randomId()
 
-      // Insert the point in the correct position to keep the array sorted
-      const index = points.findLastIndex((p) => p.time < point.time)
+      // Insert the point in the correct position to keep the array sorted. Points at the same time, a sudden
+      // jump of the volume, stay in the order they are added.
+      const index = points.findLastIndex((p) => p.time <= point.time)
       points.splice(index + 1, 0, point)
 
       emitPoints()
