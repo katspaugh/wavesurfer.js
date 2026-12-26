@@ -565,6 +565,62 @@ describe('Player', () => {
     expect(media.setSinkId).toHaveBeenCalledWith('id')
   })
 
+  const createLoadedMedia = () => {
+    const media = createMedia()
+    Object.defineProperties(media, {
+      paused: { configurable: true, value: false },
+      duration: { configurable: true, value: 20 },
+    })
+    media.currentTime = 7
+    media.volume = 0.25
+    media.muted = true
+    media.playbackRate = 2
+    return media
+  }
+
+  const readState = (player: Player) => ({
+    isPlaying: player.isPlayingSignal.value,
+    currentTime: player.currentTimeSignal.value,
+    duration: player.durationSignal.value,
+    volume: player.volumeSignal.value,
+    muted: player.mutedSignal.value,
+    playbackRate: player.playbackRateSignal.value,
+    isSeeking: player.seekingSignal.value,
+  })
+
+  const loadedState = {
+    isPlaying: true,
+    currentTime: 7,
+    duration: 20,
+    volume: 0.25,
+    muted: true,
+    playbackRate: 2,
+    isSeeking: false,
+  }
+
+  test('the state starts from a media element that is already playing', () => {
+    const player = new Player({ media: createLoadedMedia() })
+    expect(readState(player)).toEqual(loadedState)
+  })
+
+  test('setMediaElement updates the state from the new element', () => {
+    const player = new TestPlayer({ media: createMedia() })
+    player.replaceMedia(createLoadedMedia())
+    expect(readState(player)).toEqual(loadedState)
+
+    // This one hasn't loaded yet, so the duration known so far is kept
+    player.replaceMedia(createMedia())
+    expect(readState(player)).toEqual({
+      isPlaying: false,
+      currentTime: 0,
+      duration: 20,
+      volume: 1,
+      muted: false,
+      playbackRate: 1,
+      isSeeking: false,
+    })
+  })
+
   test('setMediaElement tears down replaced internal media and treats the new element as external', () => {
     const host = document.createElement('div')
     const player = new TestPlayer({})
@@ -799,9 +855,9 @@ describe('Player', () => {
 
     test('currentTimeSignal updates on timeupdate event', () => {
       const media = createMedia()
-      Object.defineProperty(media, 'currentTime', { configurable: true, value: 5.5, writable: true })
       const player = new Player({ media })
       expect(player.currentTimeSignal.value).toBe(0)
+      Object.defineProperty(media, 'currentTime', { configurable: true, value: 5.5, writable: true })
       media.dispatchEvent(new Event('timeupdate'))
       expect(player.currentTimeSignal.value).toBe(5.5)
     })
