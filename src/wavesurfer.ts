@@ -839,6 +839,8 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
 
       if (this.decodedData) {
         this.wavesurferActions.setAudioBuffer(this.decodedData)
+        // Without a media source no event replaces the duration of the previous audio
+        this.wavesurferActions.setDuration(this.getDuration())
         this.emit('decode', this.getDuration())
         this.renderer.render(this.decodedData)
       }
@@ -932,6 +934,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     this.decodedData = decodedData
     // A source-less WebAudioPlayer reports the duration it is given (see loadAudio), not the buffer's
     if (this.webAudioPlayer && !this.player.getSrc()) this.webAudioPlayer.duration = decodedData.duration
+    this.wavesurferActions.setDuration(this.getDuration())
     this.renderer.setAudioData(decodedData)
     this.wavesurferActions.setAudioBuffer(decodedData)
   }
