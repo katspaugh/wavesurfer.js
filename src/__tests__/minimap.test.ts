@@ -183,6 +183,7 @@ describe('MinimapPlugin', () => {
       miniWaveSurfer.emit('ready')
 
       mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.getDuration.mockReturnValue(60)
       mainWaveSurfer.emit('redraw')
       mainWaveSurfer.emit('redraw')
 
@@ -195,6 +196,7 @@ describe('MinimapPlugin', () => {
       const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
 
       mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.getDuration.mockReturnValue(60)
       mainWaveSurfer.emit('redraw')
       expect(miniWaveSurfer.setOptions).not.toHaveBeenCalled()
 
@@ -210,20 +212,22 @@ describe('MinimapPlugin', () => {
       expect(createMock).not.toHaveBeenCalled()
 
       mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.getDuration.mockReturnValue(60)
       mainWaveSurfer.emit('redraw')
 
       expect(createMock).toHaveBeenCalledTimes(1)
       expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ peaks: [newPeaks], duration: 60 }))
     })
 
-    test('keeps the relative position when the media is shorter than the data', async () => {
+    test('uses the duration of the media rather than the one of the new data', async () => {
       const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      miniWaveSurfer.emit('ready')
+
+      mainWaveSurfer.getDecodedData.mockReturnValue(newData)
       mainWaveSurfer.getDuration.mockReturnValue(30)
-      miniWaveSurfer.getDuration.mockReturnValue(60)
+      mainWaveSurfer.emit('redraw')
 
-      mainWaveSurfer.emit('timeupdate', 15)
-
-      expect(miniWaveSurfer.setTime).toHaveBeenLastCalledWith(30)
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledWith({ peaks: [newPeaks], duration: 30 })
     })
 
     test('leaves the minimap alone when a redraw keeps the data', async () => {
