@@ -811,7 +811,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
       this.emit('render')
     }
 
-    if (options.content) {
+    if (options.content !== undefined) {
       this.setContent(options.content)
     }
 
@@ -1169,6 +1169,18 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
     // New audio changes where every region is: registered after the handler above that
     // moves the regions to the new duration, so this one sees their new positions
     ctx.scope.add(ctx.wavesurfer.on('ready', syncAfterResize))
+    // setOptions({ duration }) redraws the waveform without a 'ready' event. Other redraws
+    // (zoom, resize, other options) keep the duration, and the regions are left alone
+    let lastDuration = ctx.wavesurfer.getDuration()
+    ctx.scope.add(
+      ctx.wavesurfer.on('redraw', () => {
+        const duration = ctx.wavesurfer.getDuration()
+        if (!duration || duration === lastDuration) return
+        lastDuration = duration
+        regions.forEach((region) => region._setTotalDuration(duration))
+        syncAfterResize()
+      }),
+    )
 
     // `regionScope` is the same child scope SingleRegion itself owns (created
     // in addRegion/enableDragSelection and passed into its constructor). Once

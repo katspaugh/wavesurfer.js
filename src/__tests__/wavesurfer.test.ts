@@ -16,6 +16,7 @@ jest.mock('../renderer.js', () => {
     scrollSignals = { percentages: signal({ startX: 0, endX: 0 }), bounds: signal({ left: 0, right: 0 }) }
     getScrollSignals = jest.fn(() => this.scrollSignals)
     setOptions = jest.fn()
+    setAudioData = jest.fn()
     getWrapper = jest.fn(() => this.wrapper)
     getWidth = jest.fn(() => 100)
     getScroll = jest.fn(() => 0)
@@ -298,6 +299,27 @@ describe('WaveSurfer public methods', () => {
     expect(getRenderer().renderProgress).toHaveBeenCalled()
   })
 
+  test('setTime past the end is limited by the decoded duration when the media has none', () => {
+    const ws = createWs()
+    Object.defineProperty(ws.getMediaElement()!, 'duration', { configurable: true, value: NaN })
+    ;(ws as any).decodedData = { duration: 10 }
+    const onTimeUpdate = jest.fn()
+    ws.on('timeupdate', onTimeUpdate)
+    ws.setTime(30)
+
+    expect(ws.getCurrentTime()).toBe(10)
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(10)
+    expect(getRenderer().renderProgress).toHaveBeenLastCalledWith(1, false)
+  })
+
+  test('setTime keeps a time that is set before the duration is known', () => {
+    const ws = createWs()
+    Object.defineProperty(ws.getMediaElement()!, 'duration', { configurable: true, value: NaN })
+    ws.setTime(30)
+
+    expect(ws.getCurrentTime()).toBe(30)
+  })
+
   test('seekTo calculates correct time', () => {
     const ws = createWs()
     jest.spyOn(ws, 'getDuration').mockReturnValue(10)
@@ -386,6 +408,35 @@ describe('WaveSurfer public methods', () => {
     expect(unsub).toHaveBeenCalled()
     expect(init).toHaveBeenCalled()
     expect(ws.getMediaElement()).toBe(el)
+  })
+
+  test('setMediaElement stops the progress updates of the media it replaces', () => {
+    const media = createMedia()
+    const ws = createWs({ media })
+    const scheduler = getFrameScheduler()
+    media.dispatchEvent(new Event('play'))
+    expect(scheduler.start).toHaveBeenCalledTimes(1)
+
+    // The same media goes on playing
+    ws.setMediaElement(media)
+    expect(scheduler.stop).not.toHaveBeenCalled()
+
+    ws.setMediaElement(createMedia())
+    expect(scheduler.stop).toHaveBeenCalledTimes(1)
+  })
+
+  test('setMediaElement drops the play(start, end) stop of the media it replaces', async () => {
+    const media = createMedia()
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    const ws = createWs({ media })
+    await ws.play(0, 5)
+
+    const next = createMedia()
+    Object.defineProperty(next, 'paused', { configurable: true, value: false })
+    ws.setMediaElement(next)
+    next.currentTime = 10
+    next.dispatchEvent(new Event('timeupdate'))
+    expect(next.pause).not.toHaveBeenCalled()
   })
 
   test('exportImage uses renderer', async () => {

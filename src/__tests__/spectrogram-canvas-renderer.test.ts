@@ -241,6 +241,45 @@ describe('createSpectrogramCanvasRenderer', () => {
     }
   })
 
+  it('bounds the work on entering a large resampled page and releases the old full-width cache', () => {
+    const options = { width: 800, wavesurferWidth: 800, maxCanvasWidth: 30000, bufferSampleRate: 8000 }
+    const env = setupRenderer(options)
+    try {
+      const frames = [new Uint8Array([1, 2]), new Uint8Array([3, 4])]
+      env.renderer.drawSpectrogram([frames])
+      expect(env.renderer.getCachedResampledData()).not.toBeNull()
+
+      options.width = 120000
+      env.renderer.drawSpectrogram([frames])
+      expect(env.renderer.getCachedResampledData()).toBeNull()
+      expect(env.renderer.getCanvases().map((canvas) => canvas.width)).toEqual([2048])
+    } finally {
+      env.restore()
+    }
+  })
+
+  it('resamples only the requested pages, including the short last page', () => {
+    const env = setupRenderer({ width: 147, wavesurferWidth: 6, maxCanvasWidth: 10, bufferSampleRate: 8000 })
+    try {
+      const frames = Array.from({ length: 7 }, (_, i) => new Uint8Array([i, i + 1]))
+      const lastFrame = jest.fn(() => new Uint8Array([6, 7]))
+      Object.defineProperty(frames, 6, { get: lastFrame })
+      env.renderer.drawSpectrogram([frames])
+      expect(lastFrame).not.toHaveBeenCalled()
+      expect(env.renderer.getCachedResampledData()).toBeNull()
+      // Rounding up (10 / 147) * 147 used to squeeze 11 columns into 10 pixels.
+      expect(globalThis.createImageBitmap).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 10, 2)
+
+      env.setScrollLeft(141)
+      env.triggerScroll()
+      env.flushRaf()
+      expect(lastFrame).toHaveBeenCalled()
+      expect(globalThis.createImageBitmap).toHaveBeenLastCalledWith(expect.anything(), 0, 0, 7, 2)
+    } finally {
+      env.restore()
+    }
+  })
+
   it('virtualizes paginated canvases on scroll, evicts excess pages, and unsubscribes on clear', () => {
     const env = setupRenderer({
       width: 50,

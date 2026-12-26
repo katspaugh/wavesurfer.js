@@ -188,6 +188,30 @@ describe('RegionsPlugin', () => {
     expect(region.element?.parentElement).toBeNull()
   })
 
+  test('moves the regions when a redraw comes with a new duration', () => {
+    const wavesurfer = createWaveSurfer(10)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const region = plugin.addRegion({ start: 2, end: 4 })
+    const setTotalDuration = jest.spyOn(region as any, '_setTotalDuration')
+    const onUpdate = jest.fn()
+    plugin.on('region-update', onUpdate)
+    plugin.on('region-updated', onUpdate)
+
+    // Same duration, e.g. a zoom: nothing to do
+    wavesurfer.emit('redraw')
+    expect(setTotalDuration).not.toHaveBeenCalled()
+
+    wavesurfer.getDuration.mockReturnValue(20)
+    wavesurfer.emit('redraw')
+    expect(region.element?.style.left).toBe('10%')
+    expect(region.element?.style.right).toBe('80%')
+    expect(onUpdate).not.toHaveBeenCalled()
+
+    region.setOptions({ start: 15, end: 18 })
+    expect([region.start, region.end]).toEqual([15, 18])
+  })
+
   describe('virtualization', () => {
     // 10 s over a 1000 px container = 100 px per second, seen through a 100 px
     // viewport.
@@ -490,6 +514,21 @@ describe('RegionsPlugin', () => {
     expect(secondRegion.content?.style.marginTop).toBe('')
     expect(thirdRegion.content?.style.marginTop).toBe('0px')
     expect(secondRegion.content!.getBoundingClientRect).not.toHaveBeenCalled()
+  })
+
+  test('setOptions removes the content when it is empty', () => {
+    const plugin = RegionsPlugin.create()
+    plugin._init(createWaveSurfer() as any)
+    const region = plugin.addRegion({ start: 0, end: 1, content: 'label' })
+    const label = region.content
+
+    region.setOptions({ content: undefined, color: 'red' })
+    expect(region.content).toBe(label)
+
+    region.setOptions({ content: '' })
+    expect(region.content).toBeUndefined()
+    expect(label?.isConnected).toBe(false)
+    expect(region.element?.textContent).toBe('')
   })
 
   test('avoidOverlapping can be changed with setOptions', () => {

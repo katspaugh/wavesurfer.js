@@ -9,8 +9,17 @@
  */
 
 import { type FrequencyParams } from './spectrogram-frequencies.js'
-import { efficientResample, getCanvasPixelRatio, hzToScale, paintColumnPixels } from './spectrogram-render-utils.js'
+import {
+  efficientResample,
+  getCanvasPixelRatio,
+  hzToScale,
+  paintColumnPixels,
+  resampleChannel,
+} from './spectrogram-render-utils.js'
 import createElement from './dom.js'
+
+// Limit the synchronous work when scrolling into a page that still needs resampling.
+const MAX_RESAMPLED_PAGE_WIDTH = 2048
 
 export type CanvasRendererSettings = {
   height: number
@@ -107,7 +116,8 @@ export function createSpectrogramCanvasRenderer(deps: SpectrogramCanvasRendererD
   }
 
   function drawSpectrogramSegment(
-    resampledPixels: Uint8Array[],
+    pixels: Uint8Array[],
+    resamplePage: boolean,
     canvasCtx: CanvasRenderingContext2D,
     canvasWidth: number,
     segmentHeight: number,
@@ -120,14 +130,13 @@ export function createSpectrogramCanvasRenderer(deps: SpectrogramCanvasRendererD
     scale: CanvasRendererSettings['scale'],
     colorMap: number[][],
   ): void {
-    const bitmapHeight = resampledPixels[0].length
-
-    const startIndex = Math.floor((xOffset / totalWidth) * resampledPixels.length)
-    const endIndex = Math.min(
-      Math.ceil(((xOffset + canvasWidth) / totalWidth) * resampledPixels.length),
-      resampledPixels.length,
-    )
-    const segmentPixels = resampledPixels.slice(startIndex, endIndex)
+    const bitmapHeight = pixels[0].length
+    const segmentPixels = resamplePage
+      ? resampleChannel(pixels, totalWidth, Math.floor(xOffset), Math.ceil(xOffset + canvasWidth))
+      : pixels.slice(
+          Math.floor((xOffset / totalWidth) * pixels.length),
+          Math.ceil(((xOffset + canvasWidth) / totalWidth) * pixels.length),
+        )
 
     if (segmentPixels.length === 0) return
 
@@ -186,24 +195,27 @@ export function createSpectrogramCanvasRenderer(deps: SpectrogramCanvasRendererD
     deps.wrapper.style.height = totalHeight + 'px'
 
     const totalWidth = deps.getWidth()
-    const perCanvasWidth = Math.min(deps.maxCanvasWidth, totalWidth)
-
     if (totalWidth === 0 || totalHeight === 0) return
 
+    const wavesurfer = deps.getWavesurfer()
+    const maxCanvasWidth = Math.min(deps.maxCanvasWidth, totalWidth)
+    const virtualize = totalWidth > 3 * maxCanvasWidth && totalWidth > wavesurfer.getWidth()
+
+    // Virtualized canvases resample their own range instead of retaining a column for
+    // every offscreen pixel. Keep the full-width cache for non-virtualized redraws.
+    const needsResampling = totalWidth !== frequenciesData[0].length
+    const resamplePage = virtualize && needsResampling
+    const perCanvasWidth = resamplePage ? Math.min(maxCanvasWidth, MAX_RESAMPLED_PAGE_WIDTH) : maxCanvasWidth
     const numCanvases = Math.ceil(totalWidth / perCanvasWidth)
-
-    let resampledData: Uint8Array[][]
-    const originalDataWidth = frequenciesData[0].length
-    const needsResampling = totalWidth !== originalDataWidth
-
-    if (!needsResampling) {
-      resampledData = frequenciesData
-    } else if (cachedResampledData && cachedWidth === totalWidth) {
-      resampledData = cachedResampledData
-    } else {
-      resampledData = efficientResample(frequenciesData, totalWidth)
-      cachedResampledData = resampledData
-      cachedWidth = totalWidth
+    let channels = frequenciesData
+    if (virtualize) {
+      clearResampledCache()
+    } else if (needsResampling) {
+      if (!cachedResampledData || cachedWidth !== totalWidth) {
+        cachedResampledData = efficientResample(frequenciesData, totalWidth)
+        cachedWidth = totalWidth
+      }
+      channels = cachedResampledData
     }
 
     const bufferSampleRate = deps.getBufferSampleRate()
@@ -235,9 +247,10 @@ export function createSpectrogramCanvasRenderer(deps: SpectrogramCanvasRendererD
         canvasCtx.fillRect(0, 0, canvasWidth, totalHeight)
       }
 
-      for (let c = 0; c < resampledData.length; c++) {
+      for (let c = 0; c < channels.length; c++) {
         drawSpectrogramSegment(
-          resampledData[c],
+          channels[c],
+          resamplePage,
           canvasCtx,
           canvasWidth,
           settings.height,
@@ -253,8 +266,7 @@ export function createSpectrogramCanvasRenderer(deps: SpectrogramCanvasRendererD
       }
     }
 
-    const wavesurfer = deps.getWavesurfer()
-    if (numCanvases <= 3 || totalWidth <= wavesurfer.getWidth()) {
+    if (!virtualize) {
       for (let i = 0; i < numCanvases; i++) drawCanvas(i)
     } else {
       const renderVisibleCanvases = () => {

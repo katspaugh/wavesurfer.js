@@ -588,6 +588,10 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     // Turning dragToSeek off drops a drag in progress, so there is no drag end to seek on
     if (!this.options.dragToSeek) this.isDragSeekPending = false
     this.renderer.setOptions(this.options)
+    // The current time is at another position in a waveform with a new duration
+    if (options.duration && this.decodedData) {
+      this.updateProgress(Math.min(this.getCurrentTime(), this.getDuration()))
+    }
 
     if (options.audioRate) {
       this.setPlaybackRate(options.audioRate)
@@ -928,6 +932,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     this.decodedData = decodedData
     // A source-less WebAudioPlayer reports the duration it is given (see loadAudio), not the buffer's
     if (this.webAudioPlayer && !this.player.getSrc()) this.webAudioPlayer.duration = decodedData.duration
+    this.renderer.setAudioData(decodedData)
     this.wavesurferActions.setAudioBuffer(decodedData)
   }
 
@@ -1013,7 +1018,9 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   public setTime(time: number) {
     if (this.isDestroyed) return
     this.stopAtPosition = null
-    this.player.setTime(time)
+    // The player doesn't know the duration when there are peaks but no audio, so limit the time here
+    const duration = this.getDuration()
+    this.player.setTime(duration > 0 ? Math.min(time, duration) : time)
     // The player clamps the time to the audio, so report where it really is
     const currentTime = this.updateProgress()
     this.emit('timeupdate', currentTime)
@@ -1153,8 +1160,14 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   /** Set HTML media element */
   public setMediaElement(element: HTMLMediaElement) {
     if (this.isDestroyed) return
+    const isNewMedia = element !== this.player.getMediaElement()
     this.unsubscribePlayerEvents()
     this.player.setMediaElement(element)
+    if (isNewMedia) {
+      // The 'pause' of the previous media is no longer heard, so end its progress updates and pending stop here
+      this.frameScheduler.stop()
+      this.stopAtPosition = null
+    }
     // Re-classify: the new media may be (or replace) a WebAudioPlayer
     this.webAudioPlayer = element instanceof WebAudioPlayer ? element : null
     this.initPlayerEvents()

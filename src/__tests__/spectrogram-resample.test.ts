@@ -14,6 +14,15 @@ describe('resampleChannel', () => {
     expect(resampleChannel(matrix, 0)).toBe(matrix)
   })
 
+  it.each([5, 8, 13])('matches a full resample to %i columns across page boundaries', (width) => {
+    const matrix = Array.from({ length: 8 }, (_, i) => col(i * 30, 255 - i * 20))
+    const full = resampleChannel(matrix, width)
+    for (let start = 0; start < width; start += 3) {
+      const end = Math.min(start + 3, width)
+      expect(resampleChannel(matrix, width, start, end)).toEqual(full.slice(start, end))
+    }
+  })
+
   it('averages source columns when downsampling, rounding to the nearest integer', () => {
     const matrix = [col(0, 10), col(1, 20), col(4, 30), col(6, 41)]
     // ratio 2: [0,2) and [2,4)
