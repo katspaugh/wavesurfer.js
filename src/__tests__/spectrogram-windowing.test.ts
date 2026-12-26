@@ -824,6 +824,25 @@ describe('renderFrequencySegment devicePixelRatio scaling', () => {
 })
 
 describe('SegmentManager zoom changes', () => {
+  it('renders the neighbouring window when the segments are shorter than a tenth of a second', async () => {
+    let scrollLeft = 0
+    const manager = new SegmentManager(
+      makeDeps({
+        getBufferDuration: () => 10,
+        getPixelsPerSecond: () => 10000,
+        getViewportWidth: () => 200,
+        getWidth: () => 100000,
+        getScrollLeft: () => scrollLeft,
+      }),
+    )
+    await manager.renderVisibleWindow()
+    expect(manager.findUncoveredTimeRanges(0, 0.02)).toEqual([])
+
+    scrollLeft = 400
+    await manager.renderVisibleWindow()
+    expect(manager.findUncoveredTimeRanges(0.04, 0.06)).toEqual([])
+  })
+
   it('flags a refresh once the zoom is more than 2x from the one a segment was computed at, in however many steps', async () => {
     const manager = new SegmentManager(makeDeps())
     await manager.generateSegments(0, 10)
