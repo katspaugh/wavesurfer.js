@@ -332,4 +332,21 @@ describe('createSpectrogramCanvasRenderer', () => {
       env.restore()
     }
   })
+
+  it('ends the data at its own frequency when frequencyMax is above it and frequencyMin above 0', async () => {
+    const env = setupRenderer({ bufferSampleRate: 8000, frequencyMax: 6000, settings: { frequencyMin: 2000 } })
+    document.body.appendChild(env.wrapper)
+
+    try {
+      env.renderer.drawSpectrogram([[new Uint8Array(64), new Uint8Array(64)]])
+      await Promise.resolve()
+      await Promise.resolve()
+
+      // 4000 Hz is halfway between 2000 and 6000 Hz
+      expect(env.contexts[0].drawImage).toHaveBeenCalledWith(expect.anything(), 0, 25, 100, 25)
+    } finally {
+      env.restore()
+      env.wrapper.remove()
+    }
+  })
 })

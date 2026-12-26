@@ -684,8 +684,9 @@ async function renderChannelToCanvas(
   const rMax = hzToScale(opts.freqMax, opts.scale) / hzToScale(opts.freqFrom, opts.scale)
   const rMax1 = Math.min(1, rMax)
 
-  const drawHeight = (height * rMax1) / rMax
-  const drawY = yOffset + height * (1 - rMax1 / rMax)
+  // The channel shows rMin to rMax, and the data ends at rMax1
+  const drawHeight = (height * (rMax1 - rMin)) / (rMax - rMin)
+  const drawY = yOffset + height - drawHeight
   const bitmapSourceY = Math.round(freqBins * (1 - rMax1))
   const bitmapSourceHeight = Math.round(freqBins * (rMax1 - rMin))
 

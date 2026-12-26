@@ -821,6 +821,28 @@ describe('renderFrequencySegment devicePixelRatio scaling', () => {
     // Drawing happens in CSS coordinates via the context transform.
     expect(fakeCtx.scale).toHaveBeenCalledWith(2, 2)
   })
+
+  it('ends the data at its own frequency when frequencyMax is above it and frequencyMin above 0', async () => {
+    const segment: FrequencySegment = {
+      startTime: 0,
+      endTime: 1,
+      startPixel: 0,
+      endPixel: 300,
+      frequencies: [[new Uint8Array(64)]],
+    }
+    await renderFrequencySegment(segment, {
+      height: 200,
+      colorMap: Array.from({ length: 256 }, () => [0, 0, 0, 1]),
+      scale: 'linear',
+      freqFrom: 4000,
+      freqMin: 2000,
+      freqMax: 6000,
+      canvasContainer: document.createElement('div'),
+    })
+
+    // 4000 Hz is halfway between 2000 and 6000 Hz
+    expect(fakeCtx.drawImage).toHaveBeenCalledWith(expect.anything(), 0, 100, 300, 100)
+  })
 })
 
 describe('SegmentManager zoom changes', () => {
