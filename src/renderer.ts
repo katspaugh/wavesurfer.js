@@ -858,6 +858,9 @@ class Renderer {
       this.scrollContainer.style.width = ''
     }
 
+    // When filling the parent, keep the zoomed waveform out of a flex item's minimum width.
+    this.scrollContainer.style.contain = this.options.fillParent && this.options.width == null ? 'inline-size' : ''
+
     // Determine the width of the waveform
     const pixelRatio = this.getPixelRatio()
     const parentWidth = this.scrollContainer.clientWidth - this.containerInlinePadding

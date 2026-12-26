@@ -162,9 +162,8 @@ See [this example](https://wavesurfer.xyz/examples/?styling.js) to play around w
 
 ### Flexbox containers
 
-If the waveform container is a flex item, set `min-width: 0` so it can shrink to the available width.
-This is especially important for scrollable waveforms (for example, with `minPxPerSec`):
-the default flex-item minimum width can stretch the container to the waveform's width and cause repeated resizing.
+With the default width and `fillParent: true`, a zoomed waveform scrolls inside its flex item.
+If other content or a custom width keeps the item from shrinking, set `min-width: 0` on the flex item.
 
 ```html
 <div class="waveform-row">

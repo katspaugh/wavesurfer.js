@@ -1,0 +1,49 @@
+describe('Waveform sizing', () => {
+  beforeEach(() => {
+    cy.visit('cypress/e2e/index.html')
+    cy.window().its('WaveSurfer').should('exist')
+  })
+
+  it('keeps a zoomed waveform scrollable next to a fixed-width item in a flex row', () => {
+    cy.window().then(async (win) => {
+      const row = win.document.querySelector('#waveform')
+      row.style.display = 'flex'
+      row.innerHTML = '<div style="flex: 1"></div><div style="width: 80px; flex: none"></div>'
+
+      const wavesurfer = win.WaveSurfer.create({
+        container: row.firstElementChild,
+        peaks: [new Float32Array(10000).fill(0.5)],
+        duration: 10,
+        minPxPerSec: 400,
+      })
+      await new Promise((resolve) => wavesurfer.once('ready', resolve))
+
+      expect(wavesurfer.getWidth()).to.equal(520)
+      expect(wavesurfer.getWrapper().clientWidth).to.equal(4000)
+      wavesurfer.setScroll(100)
+      expect(wavesurfer.getScroll()).to.equal(100)
+
+      const resized = new Promise((resolve) => wavesurfer.once('resize', resolve))
+      row.style.width = '380px'
+      await resized
+      expect(wavesurfer.getWidth()).to.equal(300)
+    })
+  })
+
+  it('allows the waveform to size its container when fillParent is turned off', () => {
+    cy.window().then(async (win) => {
+      const container = win.document.querySelector('#waveform')
+      container.style.cssText = 'display: inline-block'
+      const wavesurfer = win.WaveSurfer.create({
+        container,
+        peaks: [new Float32Array(10000).fill(0.5)],
+        duration: 10,
+        minPxPerSec: 400,
+      })
+      await new Promise((resolve) => wavesurfer.once('ready', resolve))
+
+      wavesurfer.setOptions({ fillParent: false })
+      expect(container.clientWidth).to.equal(4000)
+    })
+  })
+})
