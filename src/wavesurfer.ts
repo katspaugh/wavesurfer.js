@@ -1155,8 +1155,14 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   /** Set HTML media element */
   public setMediaElement(element: HTMLMediaElement) {
     if (this.isDestroyed) return
+    const isNewMedia = element !== this.player.getMediaElement()
     this.unsubscribePlayerEvents()
     this.player.setMediaElement(element)
+    if (isNewMedia) {
+      // The 'pause' of the previous media is no longer heard, so end its progress updates and pending stop here
+      this.frameScheduler.stop()
+      this.stopAtPosition = null
+    }
     // Re-classify: the new media may be (or replace) a WebAudioPlayer
     this.webAudioPlayer = element instanceof WebAudioPlayer ? element : null
     this.initPlayerEvents()
