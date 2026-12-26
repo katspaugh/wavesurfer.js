@@ -1572,4 +1572,22 @@ describe('dragToSeek: { seekOnDragEnd: true }', () => {
 
     expect(setTime.mock.calls).toEqual([[20], [30]])
   })
+
+  test('getState().duration follows a second load of peaks and a new duration option', async () => {
+    const ws = WaveSurfer.create({ container: document.createElement('div') })
+    const { duration } = ws.getState()
+
+    await ws.load('', [[0.5, -0.5]], 10)
+    expect(duration.value).toBe(10)
+
+    await ws.load('', [[0.2, -0.2]], 25)
+    expect(ws.getDuration()).toBe(25)
+    expect(duration.value).toBe(25)
+
+    ws.setOptions({ duration: 40 })
+    expect(ws.getDuration()).toBe(40)
+    expect(duration.value).toBe(40)
+
+    ws.destroy()
+  })
 })
