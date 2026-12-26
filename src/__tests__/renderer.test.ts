@@ -346,6 +346,22 @@ describe('Renderer', () => {
     ws.destroy()
   })
 
+  test('wavesurfer.setOptions with a new duration keeps the cursor at the current time', async () => {
+    const ws = WaveSurfer.create({ container })
+    await ws.load('', [Array(100).fill(0.5)], 10)
+    const renderProgress = jest.spyOn((ws as any).renderer, 'renderProgress')
+    jest.spyOn(ws, 'getCurrentTime').mockReturnValue(5)
+
+    ws.setOptions({ duration: 20 })
+    expect(renderProgress).toHaveBeenLastCalledWith(0.25, false)
+
+    renderProgress.mockClear()
+    ws.setOptions({ height: 50 })
+    expect(renderProgress).not.toHaveBeenCalled()
+
+    ws.destroy()
+  })
+
   test('setOptions with an explicit undefined width reverts to fill behavior', async () => {
     const buffer = createAudioBuffer([[0, 0.5, -0.5]])
     renderer.setOptions({ ...(renderer as any).options, width: 250 })
