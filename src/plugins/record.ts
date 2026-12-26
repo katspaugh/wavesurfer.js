@@ -65,6 +65,8 @@ export type RecordPluginEvents = BasePluginEvents & {
 type MicStream = {
   onDestroy: () => void
   onEnd: () => void
+  /** Clear the media source of a rendered recording with the next frame */
+  reload: () => void
 }
 
 /** @internal test-only: live views of one lifecycle's private state */
@@ -476,6 +478,9 @@ function setupRecord(
         isWaveformPaused = true
         stopMic()
       },
+      reload: () => {
+        needsLoad = true
+      },
     }
   }
 
@@ -705,7 +710,10 @@ function setupRecord(
   const resumeRecording = () => {
     if (isPaused()) {
       // Rendering the paused recording restored the host options
-      if (micStream && !originalOptions) overrideHostOptions()
+      if (micStream && !originalOptions) {
+        overrideHostOptions()
+        micStream.reload()
+      }
       isWaveformPaused = false
       mediaRecorder?.resume()
       lastStartTime = performance.now()
