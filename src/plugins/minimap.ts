@@ -124,6 +124,9 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
     let miniWavesurfer: WaveSurfer | null = null
     let miniScope = ctx.scope.child()
+    // The decoded data that the minimap shows, and whether it has finished loading it
+    let miniData: AudioBuffer | null = null
+    let isMiniReady = false
     // Cancel function for the pending debounced-seek timeout, registered on
     // ctx.scope (not miniScope) so it survives a minimap reinit (e.g. on
     // 'decode') and is only ever cancelled explicitly below.
@@ -215,6 +218,8 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     function destroyMinimap() {
       const mini = miniWavesurfer
       miniWavesurfer = null
+      miniData = null
+      isMiniReady = false
       miniScope.dispose()
       mini?.destroy()
       miniScope = ctx.scope.child()
@@ -224,17 +229,37 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
       isDragSeekPending = false
     }
 
+    function getPeaks(data: AudioBuffer) {
+      const peaks = []
+      for (let i = 0; i < data.numberOfChannels; i++) {
+        peaks.push(data.getChannelData(i))
+      }
+      return peaks
+    }
+
+    // setOptions() can give the main waveform new peaks or a new duration without a 'decode' event.
+    // While the minimap is still loading, its own data would replace the new one: 'ready' calls this again.
+    function updateMinimapData() {
+      const data = ctx.wavesurfer.getDecodedData()
+      if (!data || data === miniData) return
+      if (!miniWavesurfer) {
+        initMinimap()
+        return
+      }
+      if (!isMiniReady) return
+      miniData = data
+      // Not the duration of the data: loaded media keeps its own one, and the current time refers to that
+      miniWavesurfer.setOptions({ peaks: getPeaks(data), duration: ctx.wavesurfer.getDuration() })
+      syncMinimapPosition(ctx.wavesurfer.getCurrentTime())
+    }
+
     function initMinimap() {
       destroyMinimap()
 
       const data = ctx.wavesurfer.getDecodedData()
       if (!data) return
 
-      const peaks = []
-      for (let i = 0; i < data.numberOfChannels; i++) {
-        peaks.push(data.getChannelData(i))
-      }
-
+      miniData = data
       miniWavesurfer = WaveSurfer.create({
         ...opts,
         container: minimapWrapper,
@@ -242,7 +267,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
         fillParent: true,
         url: undefined,
         media: undefined,
-        peaks,
+        peaks: getPeaks(data),
         duration: data.duration,
       })
 
@@ -280,6 +305,8 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
       miniScope.add(
         miniWavesurfer.on('ready', () => {
+          isMiniReady = true
+          updateMinimapData()
           updateOverlay()
           syncMinimapPosition(ctx.wavesurfer.getCurrentTime() || 0)
           ctx.emit('ready')
@@ -333,6 +360,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
       ctx.wavesurfer.on('redraw', () => {
         // Turning dragToSeek off drops a drag in progress without a 'dragend'
         if (!seeksOnDragEnd(ctx.wavesurfer.options.dragToSeek)) isMainDragSeekPending = false
+        updateMinimapData()
         updateOverlay()
       }),
     )

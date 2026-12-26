@@ -18,6 +18,7 @@ const createMiniWaveSurfer = (duration = 30) => {
     destroy: jest.fn(() => emitter.emit('destroy')),
     getDuration: jest.fn(() => duration),
     getRenderer: jest.fn(() => renderer),
+    setOptions: jest.fn(),
     setTime: jest.fn(),
     renderer,
   }
@@ -29,6 +30,11 @@ const createMainWaveSurfer = (dragToSeek: WaveSurferOptions['dragToSeek'] = true
   const wrapper = document.createElement('div')
   const renderer = { renderProgress: jest.fn() }
   const channelData = new Float32Array([0, 1, -1])
+  const decodedData = {
+    duration: 30,
+    numberOfChannels: 1,
+    getChannelData: jest.fn(() => channelData),
+  }
   let scroll = 0
   let width = 200
   let wrapperWidth = 500
@@ -53,11 +59,7 @@ const createMainWaveSurfer = (dragToSeek: WaveSurferOptions['dragToSeek'] = true
     },
     options: { dragToSeek },
     getCurrentTime: jest.fn(() => 12),
-    getDecodedData: jest.fn(() => ({
-      duration: 30,
-      numberOfChannels: 1,
-      getChannelData: jest.fn(() => channelData),
-    })),
+    getDecodedData: jest.fn(() => decodedData),
     getDuration: jest.fn(() => 30),
     getRenderer: jest.fn(() => renderer),
     getScroll: jest.fn(() => scroll),
@@ -170,6 +172,71 @@ describe('MinimapPlugin', () => {
 
     expect(overlay.style.left).toBe('50%')
     expect(overlay.style.width).toBe('50%')
+  })
+
+  describe('new data without a decode event', () => {
+    const newPeaks = new Float32Array([0.5, -0.5])
+    const newData = { duration: 60, numberOfChannels: 1, getChannelData: jest.fn(() => newPeaks) }
+
+    test('shows the new peaks and duration after a redraw', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      miniWaveSurfer.emit('ready')
+
+      mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.getDuration.mockReturnValue(60)
+      mainWaveSurfer.emit('redraw')
+      mainWaveSurfer.emit('redraw')
+
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledTimes(1)
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledWith({ peaks: [newPeaks], duration: 60 })
+      expect(createMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('waits until the minimap has loaded its first data', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+
+      mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.getDuration.mockReturnValue(60)
+      mainWaveSurfer.emit('redraw')
+      expect(miniWaveSurfer.setOptions).not.toHaveBeenCalled()
+
+      miniWaveSurfer.emit('ready')
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledWith({ peaks: [newPeaks], duration: 60 })
+    })
+
+    test('creates the minimap when the first data comes without a decode event', () => {
+      const mainWaveSurfer = createMainWaveSurfer()
+      mainWaveSurfer.getDecodedData.mockReturnValue(null as any)
+      createMock.mockReturnValue(createMiniWaveSurfer())
+      MinimapPlugin.create({})._init(mainWaveSurfer as any)
+      expect(createMock).not.toHaveBeenCalled()
+
+      mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.getDuration.mockReturnValue(60)
+      mainWaveSurfer.emit('redraw')
+
+      expect(createMock).toHaveBeenCalledTimes(1)
+      expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ peaks: [newPeaks], duration: 60 }))
+    })
+
+    test('uses the duration of the media rather than the one of the new data', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      miniWaveSurfer.emit('ready')
+
+      mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.getDuration.mockReturnValue(30)
+      mainWaveSurfer.emit('redraw')
+
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledWith({ peaks: [newPeaks], duration: 30 })
+    })
+
+    test('leaves the minimap alone when a redraw keeps the data', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      miniWaveSurfer.emit('ready')
+      mainWaveSurfer.emit('redraw')
+
+      expect(miniWaveSurfer.setOptions).not.toHaveBeenCalled()
+    })
   })
 
   test('does not re-emit destroy when the nested wavesurfer is recreated', async () => {
