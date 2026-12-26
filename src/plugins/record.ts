@@ -801,7 +801,10 @@ class RecordPlugin extends Defined {
    * Will return an empty array if the browser doesn't support the MediaDevices API or if the user has not granted access to the microphone
    * You can ask for permission to the microphone by calling startMic
    */
-  public static async getAvailableAudioDevices() {
+  public static async getAvailableAudioDevices(): Promise<MediaDeviceInfo[]> {
+    // Undefined on pages that are not served over HTTPS
+    if (!navigator.mediaDevices) return []
+
     return navigator.mediaDevices
       .enumerateDevices()
       .then((devices) => devices.filter((device) => device.kind === 'audioinput'))
