@@ -202,6 +202,30 @@ describe('MinimapPlugin', () => {
       expect(miniWaveSurfer.setOptions).toHaveBeenCalledWith({ peaks: [newPeaks], duration: 60 })
     })
 
+    test('creates the minimap when the first data comes without a decode event', () => {
+      const mainWaveSurfer = createMainWaveSurfer()
+      mainWaveSurfer.getDecodedData.mockReturnValue(null as any)
+      createMock.mockReturnValue(createMiniWaveSurfer())
+      MinimapPlugin.create({})._init(mainWaveSurfer as any)
+      expect(createMock).not.toHaveBeenCalled()
+
+      mainWaveSurfer.getDecodedData.mockReturnValue(newData)
+      mainWaveSurfer.emit('redraw')
+
+      expect(createMock).toHaveBeenCalledTimes(1)
+      expect(createMock).toHaveBeenCalledWith(expect.objectContaining({ peaks: [newPeaks], duration: 60 }))
+    })
+
+    test('keeps the relative position when the media is shorter than the data', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      mainWaveSurfer.getDuration.mockReturnValue(30)
+      miniWaveSurfer.getDuration.mockReturnValue(60)
+
+      mainWaveSurfer.emit('timeupdate', 15)
+
+      expect(miniWaveSurfer.setTime).toHaveBeenLastCalledWith(30)
+    })
+
     test('leaves the minimap alone when a redraw keeps the data', async () => {
       const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
       miniWaveSurfer.emit('ready')

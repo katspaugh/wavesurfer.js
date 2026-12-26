@@ -152,8 +152,10 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
       const duration = ctx.wavesurfer.getDuration()
       if (!duration) return
 
-      if (miniWavesurfer.getDuration()) {
-        miniWavesurfer.setTime(currentTime)
+      const miniDuration = miniWavesurfer.getDuration()
+      if (miniDuration) {
+        // The media can have another duration than the data that the minimap shows
+        miniWavesurfer.setTime(currentTime * (miniDuration / duration))
       } else {
         renderMinimapProgress(currentTime / duration)
       }
@@ -241,7 +243,12 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     // While the minimap is still loading, its own data would replace the new one: 'ready' calls this again.
     function updateMinimapData() {
       const data = ctx.wavesurfer.getDecodedData()
-      if (!data || !miniWavesurfer || !isMiniReady || data === miniData) return
+      if (!data || data === miniData) return
+      if (!miniWavesurfer) {
+        initMinimap()
+        return
+      }
+      if (!isMiniReady) return
       miniData = data
       miniWavesurfer.setOptions({ peaks: getPeaks(data), duration: data.duration })
       syncMinimapPosition(ctx.wavesurfer.getCurrentTime())
