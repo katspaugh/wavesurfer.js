@@ -16,6 +16,7 @@ jest.mock('../renderer.js', () => {
     scrollSignals = { percentages: signal({ startX: 0, endX: 0 }), bounds: signal({ left: 0, right: 0 }) }
     getScrollSignals = jest.fn(() => this.scrollSignals)
     setOptions = jest.fn()
+    setAudioData = jest.fn()
     getWrapper = jest.fn(() => this.wrapper)
     getWidth = jest.fn(() => 100)
     getScroll = jest.fn(() => 0)

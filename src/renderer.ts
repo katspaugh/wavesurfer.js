@@ -418,6 +418,11 @@ class Renderer {
     this.reRender()
   }
 
+  /** Replace the audio data that the next re-render draws */
+  setAudioData(audioData: AudioBuffer) {
+    this.audioData = audioData
+  }
+
   getWrapper(): HTMLElement {
     return this.wrapper
   }

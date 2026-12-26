@@ -588,6 +588,10 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     // Turning dragToSeek off drops a drag in progress, so there is no drag end to seek on
     if (!this.options.dragToSeek) this.isDragSeekPending = false
     this.renderer.setOptions(this.options)
+    // The current time is at another position in a waveform with a new duration
+    if (options.duration && this.decodedData) {
+      this.updateProgress(Math.min(this.getCurrentTime(), this.getDuration()))
+    }
 
     if (options.audioRate) {
       this.setPlaybackRate(options.audioRate)
@@ -928,6 +932,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     this.decodedData = decodedData
     // A source-less WebAudioPlayer reports the duration it is given (see loadAudio), not the buffer's
     if (this.webAudioPlayer && !this.player.getSrc()) this.webAudioPlayer.duration = decodedData.duration
+    this.renderer.setAudioData(decodedData)
     this.wavesurferActions.setAudioBuffer(decodedData)
   }
 
