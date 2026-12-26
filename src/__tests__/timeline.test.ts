@@ -50,6 +50,27 @@ describe('TimelinePlugin', () => {
     expect(wavesurfer.getWrapper().childElementCount).toBe(0)
   })
 
+  test('waits for the decoded duration when the media reports an infinite one', () => {
+    const wavesurfer = createWaveSurfer(Infinity)
+    const formatTimeCallback = jest.fn((seconds: number) => {
+      // Ends the endless loop if the notches are built too early
+      if (seconds > 100) throw new Error('endless timeline')
+      return String(seconds)
+    })
+    const plugin = TimelinePlugin.create({ timeInterval: 1, formatTimeCallback })
+    const onReady = jest.fn()
+    plugin.on('ready', onReady)
+
+    plugin._init(wavesurfer as any)
+    expect(formatTimeCallback).not.toHaveBeenCalled()
+    expect(onReady).not.toHaveBeenCalled()
+
+    wavesurfer.getDuration.mockReturnValue(3)
+    wavesurfer.emit('redraw')
+    expect(wavesurfer.getWrapper().querySelectorAll('[part^="timeline-notch"]')).toHaveLength(3)
+    expect(onReady).toHaveBeenCalledTimes(1)
+  })
+
   test('default labels carry rounded seconds into the next minute', () => {
     // With a 0.1s interval the notch times drift (e.g. 119.99999999999801), which used to
     // round to "1:60" instead of "2:00"

@@ -222,13 +222,16 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
     }
 
     function initTimeline() {
-      notchElements.length = 0
-
       // getDuration() returns a number (0 when nothing is loaded), never
       // nullish -- `??` would make opts.duration dead code, and the timeline
       // could never render before audio loads despite the option existing
       // for exactly that.
       const duration = ctx.wavesurfer.getDuration() || opts.duration || 0
+      // A recording made in the browser or a live stream has an infinite duration until it is
+      // decoded, so its notches would never end. The redraw after the decoding builds them.
+      if (duration === Infinity) return
+
+      notchElements.length = 0
       const pxPerSec = (ctx.wavesurfer.getWrapper().scrollWidth || timelineWrapper.scrollWidth) / duration
       const timeInterval = opts.timeInterval ?? defaultTimeInterval(pxPerSec)
       const primaryLabelInterval = opts.primaryLabelInterval ?? defaultPrimaryLabelInterval(pxPerSec)
