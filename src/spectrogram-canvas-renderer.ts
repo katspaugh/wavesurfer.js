@@ -160,8 +160,9 @@ export function createSpectrogramCanvasRenderer(deps: SpectrogramCanvasRendererD
       .then((bitmap) => {
         try {
           if (canvasCtx.canvas.parentNode) {
-            const drawHeight = (segmentHeight * rMax1) / rMax
-            const drawY = yOffset + segmentHeight * (1 - rMax1 / rMax)
+            // The channel shows rMin to rMax, and the data ends at rMax1
+            const drawHeight = (segmentHeight * (rMax1 - rMin)) / (rMax - rMin)
+            const drawY = yOffset + segmentHeight - drawHeight
             canvasCtx.drawImage(bitmap, 0, drawY, canvasWidth, drawHeight)
           }
         } finally {
