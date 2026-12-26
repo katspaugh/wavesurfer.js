@@ -1013,7 +1013,9 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   public setTime(time: number) {
     if (this.isDestroyed) return
     this.stopAtPosition = null
-    this.player.setTime(time)
+    // The player doesn't know the duration when there are peaks but no audio, so limit the time here
+    const duration = this.getDuration()
+    this.player.setTime(duration > 0 ? Math.min(time, duration) : time)
     // The player clamps the time to the audio, so report where it really is
     const currentTime = this.updateProgress()
     this.emit('timeupdate', currentTime)

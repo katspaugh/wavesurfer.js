@@ -298,6 +298,27 @@ describe('WaveSurfer public methods', () => {
     expect(getRenderer().renderProgress).toHaveBeenCalled()
   })
 
+  test('setTime past the end is limited by the decoded duration when the media has none', () => {
+    const ws = createWs()
+    Object.defineProperty(ws.getMediaElement()!, 'duration', { configurable: true, value: NaN })
+    ;(ws as any).decodedData = { duration: 10 }
+    const onTimeUpdate = jest.fn()
+    ws.on('timeupdate', onTimeUpdate)
+    ws.setTime(30)
+
+    expect(ws.getCurrentTime()).toBe(10)
+    expect(onTimeUpdate).toHaveBeenLastCalledWith(10)
+    expect(getRenderer().renderProgress).toHaveBeenLastCalledWith(1, false)
+  })
+
+  test('setTime keeps a time that is set before the duration is known', () => {
+    const ws = createWs()
+    Object.defineProperty(ws.getMediaElement()!, 'duration', { configurable: true, value: NaN })
+    ws.setTime(30)
+
+    expect(ws.getCurrentTime()).toBe(30)
+  })
+
   test('seekTo calculates correct time', () => {
     const ws = createWs()
     jest.spyOn(ws, 'getDuration').mockReturnValue(10)
