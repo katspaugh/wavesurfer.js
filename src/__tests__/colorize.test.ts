@@ -1,5 +1,6 @@
 import WaveSurfer, { type WaveSurferOptions } from '../wavesurfer.js'
 import ColorizePlugin, { type ColorizePluginOptions } from '../plugins/colorize.js'
+import MinimapPlugin from '../plugins/minimap.js'
 import { ensureGlobalAudioBufferStub } from './helpers/audio-buffer.js'
 import { installMatchMediaStub } from './helpers/match-media.js'
 
@@ -211,18 +212,57 @@ describe('ColorizePlugin', () => {
     expect(new Set(colors)).toEqual(new Set(['gray']))
   })
 
-  test('has colored new audio when it is ready', async () => {
-    const wavesurfer = await createWaveSurfer([sequence(100)], colorize())
-    let colors: Color[] = []
-    wavesurfer.once('ready', () => (colors = [...getColors(wavesurfer)[0]]))
-    await wavesurfer.load('', [sequence(3000)], 1)
-    expect(colors[50]).toBeGreaterThan(200)
+  test('keeps the wave color for the peaks of exportPeaks', async () => {
+    const audio = await createWaveSurfer([sequence(100, 3000)], { ...colorize(), waveColor: 'gray' })
+    const peaks = audio.exportPeaks().map((channel) => Float32Array.from(channel))
+    const [colors] = getColors(await createWaveSurfer(peaks, { ...colorize(), waveColor: 'gray', duration: 2 }))
+    expect(new Set(colors)).toEqual(new Set(['gray']))
+
+    audio.setOptions({ peaks, duration: 2 })
+    await Promise.resolve()
+    expect(new Set(getColors(audio)[0])).toEqual(new Set(['gray']))
   })
 
-  test('has colored the waveform when zoom returns', async () => {
-    const wavesurfer = await createWaveSurfer([sequence(1000)], colorize())
-    wavesurfer.zoom(WIDTH * 2)
-    expect(getColors(wavesurfer)[0][50]).toEqual(expect.any(Number))
+  test('keeps the colors when the duration changes', async () => {
+    const wavesurfer = await createWaveSurfer([sequence(100, 3000)], colorize())
+    const before = getColors(wavesurfer)
+    wavesurfer.setOptions({ duration: 4 })
+    await Promise.resolve()
+    expect(getColors(wavesurfer)).toEqual(before)
+  })
+
+  test('colors the waveform of a Minimap', async () => {
+    const wavesurfer = await createWaveSurfer([sequence(100, 3000)])
+    const container = document.createElement('div')
+    const minimap = wavesurfer.registerPlugin(MinimapPlugin.create({ ...colorize(), container }))
+    await new Promise<void>((resolve) => minimap.once('ready', () => resolve()))
+    const shadowRoot = Array.from(container.querySelectorAll('*')).find(({ shadowRoot }) => shadowRoot)?.shadowRoot
+    const canvas = shadowRoot?.querySelector('.canvases canvas') as HTMLCanvasElement
+    expect(getContext(canvas).row[25]).toBeLessThan(50)
+    expect(getContext(canvas).row[75]).toBeGreaterThan(200)
+  })
+
+  test('exports the colors directly after a drawing', async () => {
+    const toDataURL = jest.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      return `${getContext(this).row[50]}`
+    })
+    const wavesurfer = await createWaveSurfer([sequence(100)], colorize())
+    const [low] = await wavesurfer.exportImage('image/png', 1, 'dataURL')
+
+    wavesurfer.setOptions({ height: 80 })
+    expect(await wavesurfer.exportImage('image/png', 1, 'dataURL')).toEqual([low])
+
+    let exported = Promise.resolve<string[]>([])
+    wavesurfer.once('zoom', () => (exported = wavesurfer.exportImage('image/png', 1, 'dataURL')))
+    wavesurfer.zoom(WIDTH / 2)
+    expect(await exported).toEqual([low])
+
+    wavesurfer.once('ready', () => (exported = wavesurfer.exportImage('image/png', 1, 'dataURL')))
+    await wavesurfer.load('', [sequence(3000)], 1)
+    expect(Number((await exported)[0])).toBeGreaterThan(200)
+    toDataURL.mockRestore()
   })
 
   test('keeps the colors of a long waveform when its width changes a little', async () => {

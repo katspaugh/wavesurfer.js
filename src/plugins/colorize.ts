@@ -33,8 +33,6 @@ const defaultOptions = {
 
 export type ColorizePluginEvents = BasePluginEvents
 
-/** Browsers decode audio at 3000 Hz or more, so data with a lower rate are peaks, not sound */
-const MIN_SAMPLE_RATE = 3000
 const WINDOW_SECONDS = 0.025
 const MAX_WINDOWS_PER_COLUMN = 4
 const SCALE_WIDTH = 256
@@ -123,14 +121,22 @@ const ColorizePlugin = definePlugin<ColorizePluginOptions, ColorizePluginEvents,
     let audio: AudioBuffer | null = null
     ctx.scope.add(
       effect(() => {
+        const buffer = ctx.state.audioBuffer.value
         // The old waveform stays while new audio loads
-        audio = ctx.state.audioBuffer.value ?? audio
+        if (!buffer) return
+        // Peaks are not sound, except when there is one for each sample, as in a Minimap
+        if (Math.abs(buffer.sampleRate - ctx.wavesurfer.options.sampleRate) < 1) {
+          audio = buffer
+        } else if (buffer.length !== audio?.length) {
+          audio = null
+        }
+        // Otherwise it is the same audio with another duration
       }, [ctx.state.audioBuffer]),
     )
 
     const colorize = (canvas: HTMLCanvasElement) => {
       const context = canvas.getContext('2d')
-      if (!audio || !context || !canvas.width || audio.sampleRate < MIN_SAMPLE_RATE) return
+      if (!audio || !context || !canvas.width) return
       const getPitch = analyzers.get(audio) ?? createAnalyzer(audio)
       analyzers.set(audio, getPitch)
 
@@ -180,23 +186,16 @@ const ColorizePlugin = definePlugin<ColorizePluginOptions, ColorizePluginEvents,
       }
     }
 
-    const colorizeAdded = (records: MutationRecord[]) => {
+    // The renderer adds canvases on every render and also while the waveform scrolls
+    const observer = new MutationObserver((records) => {
       for (const { addedNodes } of records) {
         addedNodes.forEach((node) => {
-          if (node instanceof HTMLCanvasElement && node.isConnected) colorize(node)
+          if (node instanceof HTMLCanvasElement && canvases.contains(node)) colorize(node)
         })
       }
-    }
-
-    // The renderer adds canvases on every render and also while the waveform scrolls
-    const observer = new MutationObserver(colorizeAdded)
+    })
     observer.observe(canvases, { childList: true, subtree: true })
     canvases.querySelectorAll('canvas').forEach(colorize)
-
-    // The observer runs after the code that loads or zooms, which can already export the waveform
-    const flush = () => colorizeAdded(observer.takeRecords())
-    ctx.scope.add(ctx.wavesurfer.on('ready', flush))
-    ctx.scope.add(ctx.wavesurfer.on('zoom', flush))
 
     ctx.scope.add(() => {
       observer.disconnect()
