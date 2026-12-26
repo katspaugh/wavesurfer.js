@@ -944,6 +944,7 @@ describe('setTime before metadata', () => {
     const player = new Player({ media, playbackRate: 2 })
 
     expect(media.playbackRate).toBe(2)
+    expect(player.playbackRateSignal.value).toBe(2)
 
     player.destroy()
   })

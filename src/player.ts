@@ -102,7 +102,11 @@ class Player {
     if (playbackRate != null) {
       this.pendingRate = playbackRate
       // The app's own media may be past its 'canplay' event already
-      if (this.media.readyState >= HAVE_FUTURE_DATA) this.media.playbackRate = playbackRate
+      if (this.media.readyState >= HAVE_FUTURE_DATA) {
+        this.media.playbackRate = playbackRate
+        // The 'ratechange' event comes later, and the state must not differ from the media until then
+        this._playbackRate.set(this.media.playbackRate)
+      }
       // Registered on mediaScope like every other media listener: with an
       // external media element that never fires 'canplay', an unregistered
       // one-shot listener would survive destroy().
