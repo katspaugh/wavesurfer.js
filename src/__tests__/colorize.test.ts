@@ -223,10 +223,24 @@ describe('ColorizePlugin', () => {
     expect(new Set(getColors(audio)[0])).toEqual(new Set(['gray']))
   })
 
-  test('keeps the colors when the duration changes', async () => {
+  test('keeps the wave color for peaks that replace as many samples', async () => {
+    const audio = sequence(100, 3000)
+    const wavesurfer = await createWaveSurfer([audio], { ...colorize(), waveColor: 'gray' })
+    wavesurfer.setOptions({ peaks: [audio, audio], duration: 4, splitChannels: [{}, {}] })
+    await Promise.resolve()
+    expect(new Set(getColors(wavesurfer).flat())).toEqual(new Set(['gray']))
+  })
+
+  test('colors audio with a higher sample rate, as in a Minimap', async () => {
+    const audio = [sequence(100, 3000)]
+    const colors = getColors(await createWaveSurfer(audio, colorize()))
+    expect(getColors(await createWaveSurfer(audio, { ...colorize(), sampleRate: SAMPLE_RATE / 2 }))).toEqual(colors)
+  })
+
+  test.each([1, 4])('keeps the colors when the duration changes to %d s', async (duration) => {
     const wavesurfer = await createWaveSurfer([sequence(100, 3000)], colorize())
     const before = getColors(wavesurfer)
-    wavesurfer.setOptions({ duration: 4 })
+    wavesurfer.setOptions({ duration })
     await Promise.resolve()
     expect(getColors(wavesurfer)).toEqual(before)
   })

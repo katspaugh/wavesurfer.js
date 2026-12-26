@@ -124,13 +124,12 @@ const ColorizePlugin = definePlugin<ColorizePluginOptions, ColorizePluginEvents,
         const buffer = ctx.state.audioBuffer.value
         // The old waveform stays while new audio loads
         if (!buffer) return
+        const { sampleRate } = ctx.wavesurfer.options
+        const isDecoded = Math.abs(buffer.sampleRate - sampleRate) < 1
+        // The same audio can get another duration, which changes its rate
+        if (!isDecoded && buffer.length === audio?.length && buffer.numberOfChannels === audio.numberOfChannels) return
         // Peaks are not sound, except when there is one for each sample, as in a Minimap
-        if (Math.abs(buffer.sampleRate - ctx.wavesurfer.options.sampleRate) < 1) {
-          audio = buffer
-        } else if (buffer.length !== audio?.length) {
-          audio = null
-        }
-        // Otherwise it is the same audio with another duration
+        audio = isDecoded || buffer.sampleRate > sampleRate ? buffer : null
       }, [ctx.state.audioBuffer]),
     )
 
