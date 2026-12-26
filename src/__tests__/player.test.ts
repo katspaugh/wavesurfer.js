@@ -937,4 +937,15 @@ describe('setTime before metadata', () => {
 
     player.destroy()
   })
+
+  test('applies the playback rate at once to a media that can already play', () => {
+    const media = document.createElement('audio')
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    const player = new Player({ media, playbackRate: 2 })
+
+    expect(media.playbackRate).toBe(2)
+    expect(player.playbackRateSignal.value).toBe(2)
+
+    player.destroy()
+  })
 })
