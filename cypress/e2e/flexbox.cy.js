@@ -76,7 +76,7 @@ describe('Waveform sizing', () => {
 
       expect(wavesurfer.getWidth()).to.equal(4000)
       wavesurfer.zoom(200)
-      expect(wavesurfer.getWidth()).to.equal(2000)
+      cy.wrap(wavesurfer).invoke('getWidth').should('equal', 2000)
     })
   })
 })
