@@ -589,7 +589,9 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     if (!this.options.dragToSeek) this.isDragSeekPending = false
     this.renderer.setOptions(this.options)
     // The current time is at another position in a waveform with a new duration
-    if (options.duration && this.decodedData) this.updateProgress()
+    if (options.duration && this.decodedData) {
+      this.updateProgress(Math.min(this.getCurrentTime(), this.getDuration()))
+    }
 
     if (options.audioRate) {
       this.setPlaybackRate(options.audioRate)

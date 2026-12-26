@@ -329,7 +329,7 @@ describe('Renderer', () => {
     const renderFunction = jest.fn()
     const ws = WaveSurfer.create({ container, minPxPerSec: 50, renderFunction })
     Object.defineProperty(ws.getWrapper().parentElement, 'clientWidth', { configurable: true, value: 400 })
-    const lastDrawn = () => renderFunction.mock.lastCall[0][0][0]
+    const lastDrawn = () => renderFunction.mock.lastCall?.[0][0][0]
 
     await ws.load('', [Array(100).fill(0.5)], 10)
     expect(lastDrawn()).toBe(0.5)
@@ -354,6 +354,10 @@ describe('Renderer', () => {
 
     ws.setOptions({ duration: 20 })
     expect(renderProgress).toHaveBeenLastCalledWith(0.25, false)
+
+    // Past the end of the shorter waveform
+    ws.setOptions({ duration: 4 })
+    expect(renderProgress).toHaveBeenLastCalledWith(1, false)
 
     renderProgress.mockClear()
     ws.setOptions({ height: 50 })
