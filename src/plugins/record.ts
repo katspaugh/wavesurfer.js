@@ -6,6 +6,7 @@ import { type BasePluginEvents } from '../base-plugin.js'
 import { definePlugin, type PluginContext } from '../define-plugin.js'
 import { FrameScheduler } from '../frame-scheduler.js'
 import {
+  calculateGlobalPeak,
   calculateWaveformLayout,
   computeCanvasPlan,
   getPixelRatio,
@@ -67,6 +68,10 @@ type MicStream = {
   onEnd: () => void
   /** Clear the media source of a rendered recording with the next frame */
   reload: () => void
+  /** Add the sound up to now to the live preview, which the next frame draws */
+  addSound: () => void
+  /** Leave the sound up to now out of the live preview */
+  skipSound: () => void
 }
 
 /** @internal test-only: live views of one lifecycle's private state */
@@ -313,12 +318,50 @@ function setupRecord(
     const analyser = audioContext.createAnalyser()
     source.connect(analyser)
 
-    // Use smaller FFT size for more responsive peak detection
+    // The longest window there is, so that no sound is missed when a frame comes late: 0.7 s at 48 kHz
     if (options.continuousWaveform || options.scrollingWaveform) {
-      analyser.fftSize = 32
+      analyser.fftSize = 32768
     }
-    const bufferLength = analyser.fftSize
-    const dataArray = new Float32Array(bufferLength)
+    const dataArray = new Float32Array(analyser.fftSize)
+
+    // Up to where the live preview has the sound: on the clock of the audio context, and in peaks
+    let heardUntil = 0
+    let soundEnd = 0
+    let lastPeak = 0
+
+    const skipSound = () => {
+      heardUntil = audioContext.currentTime
+    }
+
+    /** Add the sound since the last frame to `peaks`, where `end` is the position of this moment */
+    const addPeaks = (peaks: Float32Array, end: number) => {
+      const { currentTime, sampleRate } = audioContext
+      analyser.getFloatTimeDomainData(dataArray)
+      const newSamples = Math.round((currentTime - heardUntil) * sampleRate)
+      const firstIdx = Math.max(0, Math.floor(soundEnd))
+
+      // Sound comes in blocks. Leave it to the next frame as long as there is no new block or no new place
+      // for it, and when one came in while the samples were read: they can end before or after it.
+      if (newSamples === 0 || end <= soundEnd || audioContext.currentTime !== currentTime) {
+        peaks.fill(lastPeak, firstIdx, end + 1)
+        return
+      }
+
+      const sound = dataArray.subarray(-newSamples)
+      const samplesPerPeak = newSamples / (end - soundEnd)
+      const toSample = (position: number) => Math.max(0, sound.length + Math.floor((position - end) * samplesPerPeak))
+      for (let i = firstIdx; i <= end; i++) {
+        const part = sound.subarray(toSample(i), toSample(i + 1))
+        if (part.length > 0) {
+          const peak = calculateGlobalPeak([part])
+          // The last frame can have ended in the middle of this peak
+          lastPeak = i < soundEnd ? Math.max(lastPeak, peak) : peak
+        }
+        peaks[i] = lastPeak
+      }
+      heardUntil = currentTime
+      soundEnd = end
+    }
 
     let sampleIdx = -1
     let monitorStartTime = performance.now()
@@ -327,23 +370,10 @@ function setupRecord(
 
     overrideHostOptions()
 
-    const drawWaveform = () => {
-      if (isWaveformPaused) return
-
-      analyser.getFloatTimeDomainData(dataArray)
-
+    const addSound = () => {
       if (options.scrollingWaveform) {
         // Scrolling waveform - use peak values for smooth rendering
         const windowSize = Math.floor((options.scrollingWaveformWindow || 0) * FPS)
-
-        // Calculate peak value from the current buffer
-        let maxValue = 0
-        for (let i = 0; i < bufferLength; i++) {
-          const value = Math.abs(dataArray[i])
-          if (value > maxValue) {
-            maxValue = value
-          }
-        }
 
         if (dataWindow?.length === windowSize) {
           // Shift old data to the left in place, dropping the oldest sample.
@@ -353,28 +383,27 @@ function setupRecord(
         } else {
           // Zero-filled, so the first tick (no window yet) needs no copy
           dataWindow = new Float32Array(windowSize)
+          soundEnd = windowSize
+          lastPeak = 0
         }
 
         // Add new peak value at the end
-        dataWindow[windowSize - 1] = maxValue
+        soundEnd--
+        addPeaks(dataWindow, windowSize)
         scrollingFrameCount++
       } else if (options.continuousWaveform) {
         // Continuous waveform
         if (!dataWindow) {
           sampleIdx = -1
+          soundEnd = 0
+          lastPeak = 0
           monitorStartTime = performance.now()
+          // A recording has skipped the sound before its own start
+          if (!isRecording()) skipSound()
           const size = options.continuousWaveformDuration
             ? Math.round(options.continuousWaveformDuration * FPS)
             : (liveWavesurfer()?.getWidth() ?? 0) * window.devicePixelRatio
           dataWindow = new Float32Array(size)
-        }
-
-        let maxValue = 0
-        for (let i = 0; i < bufferLength; i++) {
-          const value = Math.abs(dataArray[i])
-          if (value > maxValue) {
-            maxValue = value
-          }
         }
 
         // The interval can run late or be throttled. Place peaks on the same
@@ -383,22 +412,29 @@ function setupRecord(
         const elapsedMs = isRecording()
           ? lastDuration + performance.now() - lastStartTime
           : performance.now() - monitorStartTime
-        const nextSampleIdx = Math.max(sampleIdx, Math.floor((elapsedMs / 1000) * FPS))
+        const position = (elapsedMs / 1000) * FPS
+        const nextSampleIdx = Math.max(sampleIdx, Math.floor(position))
         if (nextSampleIdx >= dataWindow.length) {
           const tempArray = new Float32Array(Math.max(dataWindow.length * 2, nextSampleIdx + 1))
           tempArray.set(dataWindow, 0)
           dataWindow = tempArray
         }
 
-        dataWindow.fill(maxValue, sampleIdx + 1, nextSampleIdx + 1)
+        addPeaks(dataWindow, position)
         sampleIdx = nextSampleIdx
       } else {
+        analyser.getFloatTimeDomainData(dataArray)
         dataWindow = dataArray
       }
+    }
+
+    const drawWaveform = () => {
+      if (isWaveformPaused) return
+      addSound()
 
       // Render the waveform
       const wavesurfer = liveWavesurfer()
-      if (wavesurfer) {
+      if (wavesurfer && dataWindow) {
         let peaks = dataWindow
         // Continuous mode stores one peak per tick; the default preview stores PCM samples.
         const totalDuration = peaks.length / (options.continuousWaveform ? FPS : audioContext.sampleRate)
@@ -481,6 +517,8 @@ function setupRecord(
       reload: () => {
         needsLoad = true
       },
+      addSound,
+      skipSound,
     }
   }
 
@@ -679,6 +717,7 @@ function setupRecord(
     }
 
     recorder.start(options.mediaRecorderTimeslice)
+    micStream?.skipSound()
     lastStartTime = performance.now()
     lastDuration = 0
     duration = 0
@@ -705,6 +744,7 @@ function setupRecord(
 
   const pauseRecording = () => {
     if (isRecording()) {
+      micStream?.addSound()
       isWaveformPaused = true
       mediaRecorder?.requestData()
       mediaRecorder?.pause()
@@ -721,6 +761,7 @@ function setupRecord(
       overrideHostOptionsAgain()
       isWaveformPaused = false
       mediaRecorder?.resume()
+      micStream?.skipSound()
       lastStartTime = performance.now()
       frameScheduler.start(tick)
       ctx.emit('record-resume')
