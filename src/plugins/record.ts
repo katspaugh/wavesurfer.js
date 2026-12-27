@@ -6,6 +6,7 @@ import { type BasePluginEvents } from '../base-plugin.js'
 import { definePlugin, type PluginContext } from '../define-plugin.js'
 import { FrameScheduler } from '../frame-scheduler.js'
 import {
+  calculateGlobalPeak,
   calculateWaveformLayout,
   computeCanvasPlan,
   getPixelRatio,
@@ -134,6 +135,8 @@ const hosts = new WeakMap<RecordPluginOptions, RecordHost>()
 const DEFAULT_BITS_PER_SECOND = 128000
 const DEFAULT_SCROLLING_WAVEFORM_WINDOW = 5
 const FPS = 100
+/** An AudioContext takes in sound in blocks of this many samples */
+const AUDIO_BLOCK_SIZE = 128
 
 type BarLayout = {
   /** How many bars the renderer draws */
@@ -313,12 +316,21 @@ function setupRecord(
     const analyser = audioContext.createAnalyser()
     source.connect(analyser)
 
-    // Use smaller FFT size for more responsive peak detection
+    // Each peak covers all the sound since the previous one. At 48 kHz this
+    // window holds the last 170 ms, so a late frame does not miss any either.
     if (options.continuousWaveform || options.scrollingWaveform) {
-      analyser.fftSize = 32
+      analyser.fftSize = 8192
     }
-    const bufferLength = analyser.fftSize
-    const dataArray = new Float32Array(bufferLength)
+    const dataArray = new Float32Array(analyser.fftSize)
+
+    let heardUntil = 0
+    const takePeak = () => {
+      const { currentTime, sampleRate } = audioContext
+      // One block more, because it can come in between reading the samples and the time
+      const newSamples = Math.round((currentTime - heardUntil) * sampleRate) + AUDIO_BLOCK_SIZE
+      heardUntil = currentTime
+      return calculateGlobalPeak([dataArray.subarray(-newSamples)])
+    }
 
     let sampleIdx = -1
     let monitorStartTime = performance.now()
@@ -328,22 +340,17 @@ function setupRecord(
     overrideHostOptions()
 
     const drawWaveform = () => {
-      if (isWaveformPaused) return
+      if (isWaveformPaused) {
+        // The sound during a pause is not part of the next peak
+        heardUntil = audioContext.currentTime
+        return
+      }
 
       analyser.getFloatTimeDomainData(dataArray)
 
       if (options.scrollingWaveform) {
         // Scrolling waveform - use peak values for smooth rendering
         const windowSize = Math.floor((options.scrollingWaveformWindow || 0) * FPS)
-
-        // Calculate peak value from the current buffer
-        let maxValue = 0
-        for (let i = 0; i < bufferLength; i++) {
-          const value = Math.abs(dataArray[i])
-          if (value > maxValue) {
-            maxValue = value
-          }
-        }
 
         if (dataWindow?.length === windowSize) {
           // Shift old data to the left in place, dropping the oldest sample.
@@ -356,7 +363,7 @@ function setupRecord(
         }
 
         // Add new peak value at the end
-        dataWindow[windowSize - 1] = maxValue
+        dataWindow[windowSize - 1] = takePeak()
         scrollingFrameCount++
       } else if (options.continuousWaveform) {
         // Continuous waveform
@@ -367,14 +374,6 @@ function setupRecord(
             ? Math.round(options.continuousWaveformDuration * FPS)
             : (liveWavesurfer()?.getWidth() ?? 0) * window.devicePixelRatio
           dataWindow = new Float32Array(size)
-        }
-
-        let maxValue = 0
-        for (let i = 0; i < bufferLength; i++) {
-          const value = Math.abs(dataArray[i])
-          if (value > maxValue) {
-            maxValue = value
-          }
         }
 
         // The interval can run late or be throttled. Place peaks on the same
@@ -390,8 +389,11 @@ function setupRecord(
           dataWindow = tempArray
         }
 
-        dataWindow.fill(maxValue, sampleIdx + 1, nextSampleIdx + 1)
-        sampleIdx = nextSampleIdx
+        // An early frame has no place of its own yet, so its sound goes into the next peak
+        if (nextSampleIdx > sampleIdx) {
+          dataWindow.fill(takePeak(), sampleIdx + 1, nextSampleIdx + 1)
+          sampleIdx = nextSampleIdx
+        }
       } else {
         dataWindow = dataArray
       }
