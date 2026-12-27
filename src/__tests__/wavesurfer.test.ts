@@ -1590,4 +1590,22 @@ describe('dragToSeek: { seekOnDragEnd: true }', () => {
 
     ws.destroy()
   })
+
+  test('getState().currentTime follows a seek in peaks without a media source', async () => {
+    const ws = WaveSurfer.create({ container: document.createElement('div') })
+    const { currentTime, progressPercent } = ws.getState()
+
+    await ws.load('', [[0.5, -0.5]], 10)
+    ws.setTime(4)
+    expect(ws.getCurrentTime()).toBe(4)
+    expect(currentTime.value).toBe(4)
+    expect(progressPercent.value).toBe(0.4)
+
+    // New audio starts at 0, and so does the state
+    await ws.load('', [[0.2, -0.2]], 25)
+    expect(ws.getCurrentTime()).toBe(0)
+    expect(currentTime.value).toBe(0)
+
+    ws.destroy()
+  })
 })
