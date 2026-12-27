@@ -615,19 +615,21 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
       newEnd = this.end + clampedDelta
     }
 
+    if (side) {
+      // A region already past a limit is bounded by its own length, so it doesn't jump
+      const length = this.end - this.start
+      const max = Math.max(this.maxLength, length)
+      // No minimum while drag-creating (it applies when the drag ends). -Infinity, not 0, so a crossing step is dropped
+      const min = (!isRegionCreating && Math.min(this.minLength, length)) || -Infinity
+      if (side === 'start') newStart = Math.max(newEnd - max, Math.min(newStart, newEnd - min))
+      else newEnd = Math.min(newStart + max, Math.max(newEnd, newStart + min))
+    }
+
     newStart = Math.max(0, newStart)
     newEnd = Math.min(this.totalDuration, newEnd)
-    const length = newEnd - newStart
 
     this.updatingSide = side
-    const resizeValid = length >= this.minLength && length <= this.maxLength
-    // During drag-creation the region necessarily grows through sub-minLength
-    // sizes, so only maxLength can be enforced mid-drag; minLength is enforced
-    // when the creation drag ends (see enableDragSelection).
-    const creationValid = isRegionCreating && length <= this.maxLength
-    // Moving keeps the length, so minLength and maxLength don't apply (and a rounding error can't block the move)
-    const isMoving = !side
-    if (newStart <= newEnd && (isMoving || resizeValid || creationValid)) {
+    if (newStart <= newEnd) {
       this.start = newStart
       this.end = newEnd
 
@@ -1362,7 +1364,7 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
           // Calculate the start time of the region
           const start = (drag.x / width) * duration
           // Give the region a small initial size
-          const end = ((drag.x + initialSize) / width) * duration
+          const end = Math.min(((drag.x + initialSize) / width) * duration, start + (options.maxLength ?? Infinity))
 
           // Create a region but don't save it until the drag ends
           regionScope = ctx.scope.child()
