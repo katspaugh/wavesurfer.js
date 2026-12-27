@@ -1285,6 +1285,13 @@ describe('WebAudio backend: a listener runs during a source change', () => {
   beforeEach(() => {
     const { MockAudioContext } = makeMockAudioContext()
     ;(globalThis as any).AudioContext = class extends MockAudioContext {
+      createBufferSource = jest.fn(() => ({
+        playbackRate: {},
+        connect: jest.fn(),
+        disconnect: jest.fn(),
+        start: jest.fn(),
+        stop: jest.fn(),
+      }))
       decodeAudioData = () => Promise.resolve({ duration: 10 })
     }
     fetchMock = jest.fn(() => Promise.resolve({ status: 200, arrayBuffer: () => Promise.resolve(new ArrayBuffer(8)) }))
@@ -1319,6 +1326,21 @@ describe('WebAudio backend: a listener runs during a source change', () => {
 
     expect((ws as any).webAudioPlayer.src).toBe('c.mp3')
     expect(requestedUrls()).toEqual(['a.mp3', 'c.mp3'])
+    ws.destroy()
+  })
+
+  test('play() from a pause listener plays the new track on a WebAudioPlayer from the app', async () => {
+    const WebAudioPlayer = (await import('../webaudio.js')).default
+    const media = new WebAudioPlayer() as unknown as HTMLMediaElement
+    const ws = WaveSurfer.create({ container: document.createElement('div'), media })
+    await ws.load('a.mp3', peaks, 10)
+    await new Promise((resolve) => setTimeout(resolve))
+    await ws.play()
+    ws.once('pause', () => ws.play())
+
+    await ws.load('b.mp3', peaks, 10)
+
+    expect(ws.isPlaying()).toBe(true)
     ws.destroy()
   })
 
@@ -1606,6 +1628,143 @@ describe('dragToSeek: { seekOnDragEnd: true }', () => {
     expect(ws.getCurrentTime()).toBe(0)
     expect(currentTime.value).toBe(0)
 
+    ws.destroy()
+  })
+})
+
+describe('a source change while playing', () => {
+  const peaks = [[0, 1]]
+  const flush = () => new Promise((resolve) => setTimeout(resolve))
+
+  // Like a browser: pause() reports later, and a new source drops that event
+  const mimicBrowser = (media: HTMLMediaElement) => {
+    const src = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+    let paused = true
+    let hasSource = false
+    let queued: ReturnType<typeof setTimeout> | undefined
+    Object.defineProperty(media, 'paused', { get: () => paused })
+    Object.defineProperty(media, 'currentTime', { value: 0, writable: true })
+    Object.defineProperty(media, 'src', {
+      get: () => src.get!.call(media),
+      set: (url: string) => {
+        if (hasSource) {
+          clearTimeout(queued)
+          paused = true
+          media.currentTime = 0
+        }
+        hasSource = true
+        src.set!.call(media, url)
+      },
+    })
+    media.play = async () => {
+      paused = false
+      media.dispatchEvent(new Event('play'))
+    }
+    media.pause = () => {
+      if (!paused) queued = setTimeout(() => media.dispatchEvent(new Event('pause')))
+      paused = true
+    }
+  }
+
+  const createPlaying = async (media?: HTMLMediaElement) => {
+    const ws = WaveSurfer.create({ container: document.createElement('div'), media })
+    mimicBrowser(ws.getMediaElement()!)
+    await ws.load('a.mp3', peaks, 10)
+    await ws.play()
+    ws.setTime(3)
+    const events: string[] = []
+    ws.on('ready', () => events.push('ready'))
+    ws.on('pause', () => events.push(`pause at ${ws.getCurrentTime()}`))
+    return { ws, events }
+  }
+
+  describe.each([
+    ['our own element', () => undefined],
+    ['a media element from the app', () => document.createElement('audio')],
+  ])('with %s', (_, createMedia) => {
+    test.each([
+      ['load()', (ws: WaveSurfer) => ws.load('b.mp3', peaks, 10)],
+      ['loadBlob()', (ws: WaveSurfer) => ws.loadBlob(new Blob([], { type: 'audio/wav' }), peaks, 10)],
+    ])('%s emits one pause, at the position in the previous track', async (_, load) => {
+      URL.createObjectURL = jest.fn(() => 'blob:next')
+      URL.revokeObjectURL = jest.fn()
+      const { ws, events } = await createPlaying(createMedia())
+
+      await load(ws)
+      await flush()
+
+      expect(events).toEqual(['pause at 3', 'ready'])
+      expect(ws.getState().isPlaying.value).toBe(false)
+      ws.destroy()
+    })
+  })
+
+  test('a paused player emits no pause', async () => {
+    const { ws, events } = await createPlaying()
+    ws.pause()
+    await flush()
+    events.length = 0
+
+    await ws.load('b.mp3', peaks, 10)
+    await flush()
+
+    expect(events).toEqual(['ready'])
+    ws.destroy()
+  })
+
+  test('load() of the same track from a pause listener is the one that stays', async () => {
+    const { ws } = await createPlaying()
+    const { src } = ws.getMediaElement()!
+    let inner: Promise<void> | undefined
+    ws.once('pause', () => {
+      inner = ws.load(src, peaks, 10)
+    })
+
+    await expect(ws.load('b.mp3', peaks, 10)).rejects.toThrow('superseded')
+    await inner
+
+    expect(ws.getMediaElement()!.src).toBe(src)
+    ws.destroy()
+  })
+
+  test('load() from a pause listener that the app added before WaveSurfer runs once', async () => {
+    const media = document.createElement('audio')
+    let calls = 0
+    // The limit ends the recursion that this guards against
+    media.addEventListener('pause', () => {
+      if (++calls < 10) ws.load('c.mp3', peaks, 10).catch(() => undefined)
+    })
+    const { ws } = await createPlaying(media)
+
+    await ws.load('b.mp3', peaks, 10).catch(() => undefined)
+
+    expect(calls).toBe(1)
+    ws.destroy()
+  })
+
+  test('a play() that waits for the first source goes on waiting', async () => {
+    const media = document.createElement('audio')
+    mimicBrowser(media)
+    const ws = WaveSurfer.create({ container: document.createElement('div'), media })
+    const onPause = jest.fn()
+    ws.on('pause', onPause)
+    await ws.play()
+
+    await ws.load('a.mp3', peaks, 10)
+
+    expect(onPause).not.toHaveBeenCalled()
+    expect(ws.isPlaying()).toBe(true)
+    ws.destroy()
+  })
+
+  test('app media that goes on playing emits no pause', async () => {
+    const { ws, events } = await createPlaying(document.createElement('audio'))
+
+    await ws.load('', peaks, 10)
+    await flush()
+
+    expect(events).toEqual(['ready'])
+    expect(ws.isPlaying()).toBe(true)
     ws.destroy()
   })
 })
