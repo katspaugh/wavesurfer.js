@@ -969,9 +969,10 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
           }
         })
 
-        // Trigger region-out when activeRegions include a un-played regions
+        // Trigger region-out when activeRegions include a un-played regions.
+        // A removed region has already sent region-removed instead.
         activeRegions.forEach((region) => {
-          if (!playedRegions.includes(region)) {
+          if (!playedRegions.includes(region) && !region.isRemoved) {
             ctx.emit('region-out', region)
           }
         })
