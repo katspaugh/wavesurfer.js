@@ -310,6 +310,18 @@ class Polyline {
     circle.setAttribute('ry', ((radius * height) / clientHeight).toString())
   }
 
+  // The times of the points stay the same, but they are at other positions in a longer or shorter track
+  setDuration(duration: number) {
+    const { width } = this.svg.viewBox.baseVal
+    const { points } = this.svg.querySelector('polyline') as SVGPolylineElement
+    this.handles.forEach(({ point, circle }, index) => {
+      const x = (point.time / duration) * width
+      // The first point of the line is its start and has no handle
+      points.getItem(index + 1).x = x
+      circle.setAttribute('cx', x.toString())
+    })
+  }
+
   update() {
     const { svg } = this
     // Skip the update if the container is hidden
@@ -513,8 +525,11 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
     opts.volume = opts.volume ?? ctx.wavesurfer.getVolume()
     setVolume(opts.volume)
 
+    let lastDuration = ctx.wavesurfer.getDuration()
+
     ctx.scope.add(
       ctx.wavesurfer.on('decode', (duration) => {
+        lastDuration = duration
         initPolyline()
 
         points.forEach((point) => {
@@ -525,6 +540,12 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
 
     ctx.scope.add(
       ctx.wavesurfer.on('redraw', () => {
+        // setOptions({ duration }) redraws the waveform without a 'decode' event
+        const duration = ctx.wavesurfer.getDuration()
+        if (duration && duration !== lastDuration) {
+          lastDuration = duration
+          polyline?.setDuration(duration)
+        }
         polyline?.update()
       }),
     )

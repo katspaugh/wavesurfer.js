@@ -253,6 +253,40 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.destroy()
   })
 
+  it('moves the points when a redraw comes with a new duration', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create({ points: [] })
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 100 } as DOMRect)
+    // Not in the order of time
+    plugin.addPoint({ time: 5, volume: 0.5 })
+    plugin.addPoint({ time: 2, volume: 0.8 })
+
+    const { points } = svg.querySelector('polyline') as SVGPolylineElement
+    const circles = Array.from(svg.querySelectorAll('ellipse'))
+    const line = () => Array.from(points).map(({ x }) => x)
+    // Same duration, e.g. a zoom
+    ws.emit('redraw')
+    expect(line()).toEqual([0, 20, 50, 100])
+
+    ws.getDuration = () => 20
+    ws.emit('redraw')
+    expect(line()).toEqual([0, 10, 25, 100])
+    expect(circles.map((circle) => circle.getAttribute('cx'))).toEqual(['25', '10'])
+    expect(plugin.getPoints().map((point) => point.time)).toEqual([2, 5])
+
+    // A drag starts from the new position: ten pixels are two seconds now
+    circles[1].dispatchEvent(new MouseEvent('pointerdown', { clientX: 10, clientY: 20, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 20 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: 20, clientY: 20 }))
+    expect(plugin.getPoints()[0].time).toBe(4)
+    plugin.destroy()
+  })
+
   it('preserves the points and their handles when setPoints receives the live array', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create()
