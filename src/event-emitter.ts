@@ -65,6 +65,13 @@ class EventEmitter<EventTypes extends GeneralEventTypes> {
 
   /** Clear all events */
   public unAll(): void {
+    // Clear the sets themselves, not just the map: an emit already in progress
+    // holds a reference to its event's set and checks membership before each
+    // call, so replacing the map alone would still call the remaining
+    // listeners after unAll() (e.g. destroy() from inside a listener).
+    for (const listeners of Object.values(this.listeners)) {
+      ;(listeners as Set<unknown>).clear()
+    }
     this.listeners = {} as EventMap<EventTypes>
   }
 

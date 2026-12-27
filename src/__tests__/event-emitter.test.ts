@@ -78,4 +78,12 @@ describe('EventEmitter', () => {
     ;(emitter as any).emit('foo', 1)
     expect(second).not.toHaveBeenCalled()
   })
+  test('listeners cleared with unAll during emit are not called', () => {
+    const emitter = new EventEmitter<Events>()
+    const second = jest.fn()
+    emitter.on('foo', () => emitter.unAll())
+    emitter.on('foo', second)
+    ;(emitter as any).emit('foo', 1)
+    expect(second).not.toHaveBeenCalled()
+  })
 })
