@@ -1,4 +1,5 @@
 import EnvelopePlugin from '../plugins/envelope.js'
+import { signal } from '../reactive/store.js'
 import { createEmitter } from './helpers/create-emitter.js'
 import { installMatchMediaStub } from './helpers/match-media.js'
 import { mockSvgGeometry } from './helpers/svg-geometry.js'
@@ -9,9 +10,11 @@ import { mockSvgGeometry } from './helpers/svg-geometry.js'
 const createWaveSurfer = (duration: number, currentTime = 0) => {
   const wrapper = document.createElement('div')
   document.body.appendChild(wrapper)
+  const state = { duration: signal(duration) }
 
   return {
     ...createEmitter(),
+    getState: () => state,
     getWrapper: () => wrapper,
     getDuration: () => duration,
     getDecodedData: () => null,
@@ -284,6 +287,25 @@ describe('EnvelopePlugin initialization and options', () => {
     window.dispatchEvent(new MouseEvent('pointermove', { clientX: 20, clientY: 20 }))
     window.dispatchEvent(new MouseEvent('pointerup', { clientX: 20, clientY: 20 }))
     expect(plugin.getPoints()[0].time).toBe(4)
+    plugin.destroy()
+  })
+
+  it('moves the points when the duration of the media is known after the decode event', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create({ points: [] })
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    plugin.addPoint({ time: 5, volume: 0.5 })
+
+    ws.getDuration = () => 20
+    ws.getState().duration.set(20)
+
+    const { points } = svg.querySelector('polyline') as SVGPolylineElement
+    expect(Array.from(points).map(({ x }) => x)).toEqual([0, 25, 100])
+    expect(svg.querySelector('ellipse')?.getAttribute('cx')).toBe('25')
+    expect(plugin.getPoints()[0].time).toBe(5)
     plugin.destroy()
   })
 
