@@ -1060,14 +1060,15 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
       const setUpMicrophone = (pluginOptions: Parameters<typeof RecordPlugin.create>[0]) => {
         const samplesPerMs = 48
         const sound = new Float32Array(1000 * samplesPerMs)
-        // In milliseconds: sound comes in blocks, and reading the samples can take a while
-        const audio = { blockSize: 1, readingTime: 0 }
+        // In milliseconds: sound comes in blocks. The next readings can take a while before and after they copy it
+        const audio = { blockSize: 1, slowReadings: [] as [before: number, after: number][] }
         const audioTime = () => Math.floor((performance.now() - start) / audio.blockSize) * audio.blockSize
         const { wavesurfer, plugin, at, frame, restore } = setUp(pluginOptions, undefined, (samples) => {
-          at(performance.now() - start + audio.readingTime / 2)
+          const [before, after] = audio.slowReadings.shift() ?? [0, 0]
+          at(performance.now() - start + before)
           const end = audioTime() * samplesPerMs
           for (let i = 0; i < samples.length; i++) samples[i] = sound[end - samples.length + i] ?? 0
-          at(performance.now() - start + audio.readingTime / 2)
+          at(performance.now() - start + after)
         })
         const start = performance.now()
         const clockSpy = jest
@@ -1077,6 +1078,7 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         const preview = () => Array.from(wavesurfer.getDecodedData()!.getChannelData(0))
         const shownPeaks = () => preview().filter((peak) => peak > 0)
         return {
+          wavesurfer,
           plugin,
           at,
           frame,
@@ -1118,7 +1120,7 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
       })
 
       it('continuous: shows each sound of a late frame at its own time', async () => {
-        const { plugin, frame, play, preview, shownPeaks, restore } = setUpMicrophone(continuous)
+        const { wavesurfer, plugin, frame, play, preview, shownPeaks, restore } = setUpMicrophone(continuous)
         try {
           await plugin.startMic()
           frame(10)
@@ -1133,6 +1135,8 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
           frame(400)
           expect(preview().indexOf(1)).toBe(19)
           expect(shownPeaks()).toEqual([0.5, 1])
+          // Only a recording moves the cursor
+          expect(wavesurfer.getCurrentTime()).toBe(0)
         } finally {
           restore()
         }
@@ -1208,21 +1212,43 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
           frame(11)
           await flushMicrotasks()
 
-          // The samples of the frame at 22 ms go up to 25 ms, those of the frame at 44 ms up to 47 ms
-          play(0.25, 12)
-          play(0.5, 24)
-          play(0.75, 35)
-          play(1, 48)
-          audio.readingTime = 6
+          play(0.25, 18)
           frame(22)
-          audio.readingTime = 0
+          play(0.5, 36)
+          audio.slowReadings = [[0, 6]]
           frame(33)
-          expect(shownPeaks()).toEqual([0.25, 0.5])
-          audio.readingTime = 6
           frame(44)
-          audio.readingTime = 0
+          play(0.75, 46)
+          audio.slowReadings = [[6, 0]]
           frame(55)
+          frame(66)
+          play(1, 80)
+          audio.slowReadings = [[6, 0]]
+          frame(77)
+          frame(88)
           expect(shownPeaks()).toEqual([0.25, 0.5, 0.75, 1])
+        } finally {
+          restore()
+        }
+      })
+
+      it.each(modes)('%s: misses no sound when some comes in during every reading', async (_mode, pluginOptions) => {
+        const { plugin, frame, play, audio, shownPeaks, restore } = setUpMicrophone(pluginOptions)
+        try {
+          await plugin.startMic()
+          frame(11)
+          await flushMicrotasks()
+
+          play(0.5, 20)
+          play(1, 47)
+          audio.slowReadings = Array(20).fill([0, 6])
+          frame(33)
+          expect(audio.slowReadings).not.toHaveLength(0)
+          expect(shownPeaks()).toEqual([0.5])
+          audio.slowReadings = Array(20).fill([6, 0])
+          frame(66)
+          expect(audio.slowReadings).not.toHaveLength(0)
+          expect(shownPeaks()).toEqual([0.5, 1])
         } finally {
           restore()
         }
@@ -1259,6 +1285,80 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
           frame(61)
           frame(72)
           expect(shownPeaks()).toEqual([0.25, 0.5])
+        } finally {
+          restore()
+        }
+      })
+
+      it.each(modes)('%s: shows the sound right before a pause and before the end', async (mode, pluginOptions) => {
+        const { wavesurfer, plugin, at, frame, play, shownPeaks, restore } = setUpMicrophone({
+          ...pluginOptions,
+          renderRecordedAudio: false,
+        })
+        try {
+          await plugin.startRecording()
+          frame(11)
+          await flushMicrotasks()
+
+          const replacePeaks = jest.spyOn(wavesurfer, 'replacePeaks')
+          play(0.5, 15)
+          at(18)
+          plugin.pauseRecording()
+          expect(replacePeaks).toHaveBeenCalledTimes(1)
+          expect(shownPeaks()).toEqual([0.5])
+          if (mode === 'continuous') expect(wavesurfer.getCurrentTime()).toBe(0.01)
+
+          play(1, 30)
+          at(50)
+          plugin.resumeRecording()
+          play(0.75, 56)
+          at(58)
+          plugin.stopRecording()
+          frame(60) // before the stop event of the recorder
+          expect(replacePeaks).toHaveBeenCalledTimes(2)
+          expect(shownPeaks()).toEqual([0.5, 0.75])
+          if (mode === 'continuous') expect(wavesurfer.getCurrentTime()).toBe(0.02)
+        } finally {
+          restore()
+        }
+      })
+
+      it.each(['pauseRecording', 'stopRecording'] as const)(
+        'continuous: %s can be called at a certain time of the recording',
+        async (pauseOrStop) => {
+          const { wavesurfer, plugin, frame, play, shownPeaks, restore } = setUpMicrophone(continuous)
+          try {
+            await plugin.startRecording()
+            frame(11)
+            await flushMicrotasks()
+
+            const timeUpdate = jest.fn((time: number) => {
+              if (time >= 0.02) plugin[pauseOrStop]()
+            })
+            wavesurfer.on('timeupdate', timeUpdate)
+            play(0.5, 18)
+            frame(25)
+            expect(plugin.isRecording()).toBe(false)
+            expect(timeUpdate.mock.calls).toEqual([[0.02], [0.02]])
+            expect(shownPeaks()).toEqual([0.5])
+            plugin.stopRecording()
+            if (pauseOrStop === 'pauseRecording') expect(plugin.getDuration()).toBe(25)
+          } finally {
+            restore()
+          }
+        },
+      )
+
+      it.each(modes)('%s: does not draw over a paused recording when it ends', async (_mode, pluginOptions) => {
+        const { wavesurfer, plugin, frame, restore } = setUpMicrophone(pluginOptions)
+        try {
+          await plugin.startRecording()
+          frame(11)
+          await flushMicrotasks()
+          plugin.pauseRecording()
+          const replacePeaks = jest.spyOn(wavesurfer, 'replacePeaks')
+          plugin.stopRecording()
+          expect(replacePeaks).not.toHaveBeenCalled()
         } finally {
           restore()
         }
