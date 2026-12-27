@@ -408,10 +408,13 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
 
         if (currentBufferNode === this.bufferNode) {
           this.bufferNode = null
-          this.pause()
+          const wasPlaying = !this.paused
+          if (wasPlaying) this._pause()
           // The 'ended' event fires with some latency, so clamp the reported
-          // position to the exact stop time
+          // position to the exact stop time. Emit only now: a 'pause' listener
+          // may seek or play again
           this.playbackPosition = Math.min(timeSeconds, this.duration)
+          if (wasPlaying) this.emit('pause')
           this.emit('timeupdate')
         }
       },
@@ -456,8 +459,9 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     const wasPlaying = !this.paused && !this.waiting
 
     if (wasPlaying) this._pause()
-    // A seek drops a pending stop, also one that waits for the audio
-    else if (this.waiting) this.cancelScheduledStop()
+    // A seek drops a pending stop, also one that waits for the audio, or one that
+    // was reached but whose 'ended' event is still to come
+    this.cancelScheduledStop()
     this.playbackPosition = value
     // Like an HTMLMediaElement, seeking to the end finishes the playback;
     // _play() would start over from the beginning
