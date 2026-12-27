@@ -120,7 +120,7 @@ afterEach(() => {
 
 function createPlugin(
   options: Record<string, unknown> = {},
-  { buffer = makeBuffer() as AudioBuffer | null, width = 600 } = {},
+  { buffer = makeBuffer() as AudioBuffer | null, width = 600, waveformOptions = {} } = {},
 ) {
   const emitter = createEmitter()
   let decoded = buffer
@@ -132,7 +132,14 @@ function createPlugin(
   const events = { ready: jest.fn(), error: jest.fn() }
   plugin.on('ready', events.ready)
   plugin.on('error', events.error)
-  plugin._init(createFakeWaveSurfer({ on: emitter.on, getDecodedData: () => decoded, getWrapper: () => wrapper }))
+  plugin._init(
+    createFakeWaveSurfer({
+      options: waveformOptions,
+      on: emitter.on,
+      getDecodedData: () => decoded,
+      getWrapper: () => wrapper,
+    }),
+  )
   plugins.push(plugin)
   const internals = plugin.__spectrogramInternalsForTests()
 
@@ -1150,5 +1157,28 @@ describe('SpectrogramPlugin setOptions in windowed rendering mode', () => {
     // The next windowed render still uses the creation height
     h.emitter.emit('ready')
     expect(h.element.style.height).toBe('200px')
+  })
+})
+
+describe('SpectrogramPlugin with the splitChannels option of the waveform', () => {
+  it('analyzes the audio again when the option changes', async () => {
+    const waveformOptions: { splitChannels?: object[] } = {}
+    const h = createPlugin({ height: 100 }, { waveformOptions })
+    await firstDraw()
+    expect(h.element.style.height).toBe('100px')
+
+    waveformOptions.splitChannels = [{}, {}]
+    h.emitter.emit('redraw')
+    jest.advanceTimersByTime(50)
+    expect(posted()).toHaveLength(2)
+    respond(lastPosted(), [...makeFrequencies(), ...makeFrequencies()])
+    await flush()
+    expect(h.element.style.height).toBe('200px')
+
+    // The new data is cached
+    h.emitter.emit('redraw')
+    jest.advanceTimersByTime(50)
+    await flush()
+    expect(posted()).toHaveLength(2)
   })
 })

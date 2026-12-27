@@ -516,6 +516,8 @@ export function spectrogramSetup(
 
   let cachedFrequencies: Uint8Array[][] | null = null
   let cachedBuffer: AudioBuffer | null = null
+  // Whether the channels were split in cachedFrequencies: the waveform's option can change at any time
+  let cachedSplitChannels = false
   let cancelPendingRender: (() => void) | null = null
   let isRendering = false
   // Set when a redraw arrives while a render is already in flight
@@ -776,7 +778,8 @@ export function spectrogramSetup(
       return null
     }
 
-    if (cachedBuffer === decodedData && cachedFrequencies) {
+    const splitChannels = effectiveSplitChannels()
+    if (cachedBuffer === decodedData && cachedFrequencies && cachedSplitChannels === splitChannels) {
       // Check if we can use cached frequencies
       return cachedFrequencies
     } else {
@@ -800,6 +803,7 @@ export function spectrogramSetup(
         canvasRenderer.clearResampledCache()
         cachedFrequencies = frequencies
         cachedBuffer = decodedData
+        cachedSplitChannels = splitChannels
       } else if (cachedBuffer && cachedBuffer !== decodedData) {
         // The buffer changed and its computation failed: drop the previous buffer's data so
         // nothing stale can be drawn against the new audio
@@ -963,8 +967,9 @@ export function spectrogramSetup(
     // startWindowedRender()'s segmentManager.reset(); this is full mode's equivalent guard.
     // (The frequenciesDataUrl path never populates cachedFrequencies, so it is unaffected.)
     const sameBuffer = (ctx.wavesurfer?.getDecodedData() ?? null) === cachedBuffer
+    const sameSplitChannels = effectiveSplitChannels() === cachedSplitChannels
 
-    if (zoomDiff < zoomThreshold && cachedFrequencies && sameBuffer) {
+    if (zoomDiff < zoomThreshold && cachedFrequencies && sameBuffer && sameSplitChannels) {
       // Small zoom change - just re-render with cached data
       cancelPendingRender = ctx.scope.timeout(() => {
         cancelPendingRender = null
