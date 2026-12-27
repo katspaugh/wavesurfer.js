@@ -439,6 +439,20 @@ describe('WaveSurfer public methods', () => {
     expect(next.pause).not.toHaveBeenCalled()
   })
 
+  test('setMediaElement drops the stop of a play(start, end) that is still pending', async () => {
+    const media = createMedia()
+    const ws = createWs({ media })
+    const playing = ws.play(0, 5)
+
+    const next = createMedia()
+    Object.defineProperty(next, 'paused', { configurable: true, value: false })
+    ws.setMediaElement(next)
+    await playing
+    next.currentTime = 10
+    next.dispatchEvent(new Event('timeupdate'))
+    expect(next.pause).not.toHaveBeenCalled()
+  })
+
   test('exportImage uses renderer', async () => {
     const ws = createWs()
     await ws.exportImage('image/png', 1, 'dataURL')
@@ -600,6 +614,26 @@ describe('WaveSurfer public methods', () => {
     media.dispatchEvent(new Event('timeupdate'))
 
     expect(media.pause).not.toHaveBeenCalled()
+    ws.destroy()
+  })
+
+  test('does not keep the play(start, end) stop when a seek comes before playback starts', async () => {
+    const ws = createWs()
+    const media = ws.getMediaElement() as HTMLMediaElement & { play: jest.Mock; pause: jest.Mock }
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    // A play() promise that is still pending, like one waiting for data to arrive
+    let resolvePlay!: () => void
+    media.play.mockReturnValueOnce(new Promise<void>((resolve) => (resolvePlay = resolve)))
+
+    const playing = ws.play(1, 5)
+    ws.setTime(7)
+    resolvePlay()
+    await playing
+    media.dispatchEvent(new Event('timeupdate'))
+
+    expect(media.pause).not.toHaveBeenCalled()
+    expect(ws.getCurrentTime()).toBe(7)
     ws.destroy()
   })
 
