@@ -83,17 +83,12 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   const container = ctx.wavesurfer.getWrapper().parentElement as HTMLElement
 
   // When the caller doesn't pass `maxZoom`, derive it from the container's
-  // CURRENT width. `opts` is a fresh object built fresh on every (re-)init
-  // (setup() reruns from scratch), so this recomputes from the live
-  // container on each init rather than being cached across a
-  // destroy -> re-init cycle — unlike the pre-port class, which stored the
-  // default on the long-lived `this.options` and only computed it once, on
-  // the first init. Deliberate behavior change: a container resized
-  // between init cycles gets an accurate cap instead of a stale one.
-  if (typeof opts.maxZoom === 'undefined') {
-    opts.maxZoom = container.clientWidth
-  }
-  const endZoom = opts.maxZoom
+  // CURRENT width, read on every zoom step rather than once at init: a
+  // waveform created in a hidden container (e.g. a closed tab or modal) has
+  // no width yet, and a cap of 0 would keep it from ever zooming in. It is
+  // never below the `current` zoom, so a container that gets narrower while
+  // zoomed in doesn't make the next step jump down to its new width.
+  const getMaxZoom = (current: number) => opts.maxZoom ?? Math.max(container.clientWidth, current)
 
   // State for wheel zoom
   let accumulatedDelta = 0
@@ -101,6 +96,15 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   let oldX = 0
   let lastScrollX = 0
   let startZoom = 0
+  // The maximum when `startZoom` was taken. The exponential step size comes
+  // from these two, so it stays the same when the container is resized later:
+  // a narrower container could bring the live maximum down to `startZoom` or
+  // below it, and the wheel would then stop or zoom the wrong way.
+  let startMaxZoom = 0
+  const setStartZoom = (zoom: number) => {
+    startZoom = zoom
+    startMaxZoom = getMaxZoom(zoom)
+  }
 
   // State for proportional pinch-to-zoom
   let isPinching = false
@@ -108,22 +112,24 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   let initialZoom = 0
 
   const calculateNewZoom = (oldZoom: number, delta: number) => {
+    const endZoom = getMaxZoom(oldZoom)
     let newZoom
     if (opts.exponentialZooming) {
       if (startZoom <= 0 || endZoom <= 0) {
-        return Math.min(Math.max(0, oldZoom), opts.maxZoom!)
+        return Math.min(Math.max(0, oldZoom), endZoom)
       }
       // `iterations: 1` means "reach the target in a single step" — clamp the
       // divisor to 1 instead of dividing by zero (which collapsed the factor
       // to 0/Infinity/NaN).
       const exponent = 1 / Math.max(1, opts.iterations - 1)
-      const zoomFactor = delta > 0 ? Math.pow(endZoom / startZoom, exponent) : Math.pow(startZoom / endZoom, exponent)
+      const zoomFactor =
+        delta > 0 ? Math.pow(startMaxZoom / startZoom, exponent) : Math.pow(startZoom / startMaxZoom, exponent)
       newZoom = Math.max(0, oldZoom * zoomFactor)
     } else {
       // Default linear zooming
       newZoom = Math.max(0, oldZoom + delta * opts.scale)
     }
-    return Math.min(newZoom, opts.maxZoom!)
+    return Math.min(newZoom, endZoom)
   }
 
   const getZoomDuration = () => {
@@ -159,7 +165,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
     accumulatedDelta += -e.deltaY
 
     if (startZoom === 0 && opts.exponentialZooming) {
-      startZoom = ctx.wavesurfer.getWrapper().clientWidth / duration
+      setStartZoom(ctx.wavesurfer.getWrapper().clientWidth / duration)
     }
 
     // ...and only scroll once we've hit our threshold
@@ -244,7 +250,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
     let newMinPxPerSec = initialZoom * scaleFactor
 
     // Constrain the zoom
-    newMinPxPerSec = Math.min(newMinPxPerSec, opts.maxZoom!)
+    newMinPxPerSec = Math.min(newMinPxPerSec, getMaxZoom(initialZoom))
 
     // Calculate minimum zoom (fit to width)
     const width = container.clientWidth
@@ -290,7 +296,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
       if (z > 0 && startZoom === 0 && opts.exponentialZooming) {
         const dur = duration.value
         if (dur > 0) {
-          startZoom = container.clientWidth / dur
+          setStartZoom(container.clientWidth / dur)
         }
       }
     }, [zoom, duration]),

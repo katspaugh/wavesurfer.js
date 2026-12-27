@@ -108,6 +108,123 @@ describe('ZoomPlugin', () => {
     expect(wavesurfer.zoom).toHaveBeenLastCalledWith(300)
   })
 
+  test.each([false, true])(
+    'zooms in when the container had no width at init, with exponentialZooming %p',
+    (exponentialZooming) => {
+      // E.g. a waveform created in a hidden tab or modal and shown later
+      const { container, wrapper } = createDom(0)
+      Object.defineProperty(wrapper, 'clientWidth', { configurable: true, value: 100 })
+      const { wavesurfer } = createWaveSurfer(container, wrapper, 10)
+
+      ZoomPlugin.create({ deltaThreshold: 0, exponentialZooming, iterations: 2 })._init(wavesurfer as any)
+      Object.defineProperty(container, 'clientWidth', { configurable: true, value: 100 })
+
+      // Linear: 50 + 20 * 0.5 = 60 px/s. Exponential: 50 * (maxZoom 100 / start 10) = 500, capped at 100.
+      container.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, deltaX: 0 }))
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(exponentialZooming ? 100 : 60)
+
+      // Pinch from a finger distance of 10 to 15: 50 * 1.5 = 75 px/s
+      container.dispatchEvent(
+        createTouchEvent('touchstart', [
+          [40, 0],
+          [50, 0],
+        ]),
+      )
+      container.dispatchEvent(
+        createTouchEvent('touchmove', [
+          [35, 0],
+          [50, 0],
+        ]),
+      )
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(75)
+    },
+  )
+
+  // E.g. a rotated phone: 2 s of audio in an 800px container is zoomed in with the wheel from fit-to-width
+  // (800 / 2 = 400 px/s) to the maximum of 800 px/s, then the container shrinks to 300px.
+  const zoomInAndNarrow = (exponentialZooming: boolean) => {
+    const { container, wrapper } = createDom(800)
+    const { wavesurfer } = createWaveSurfer(container, wrapper, 2)
+    // The waveform is drawn at the zoom, or stretched to fill the container
+    const getDrawnWidth = () => Math.max(container.clientWidth, wavesurfer.options.minPxPerSec * 2)
+    Object.defineProperty(wrapper, 'clientWidth', { configurable: true, get: getDrawnWidth })
+    Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, get: getDrawnWidth })
+    wavesurfer.zoom.mockImplementation((pxPerSec: number) => {
+      wavesurfer.options.minPxPerSec = pxPerSec
+    })
+
+    ZoomPlugin.create({ deltaThreshold: 0, exponentialZooming, iterations: 2 })._init(wavesurfer as any)
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: -1000, deltaX: 0 }))
+    expect(wavesurfer.zoom).toHaveBeenLastCalledWith(800)
+
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 300 })
+    return { container, wavesurfer }
+  }
+
+  test.each([false, true])(
+    'does not drop the zoom when the container gets narrower, with exponentialZooming %p',
+    (exponentialZooming) => {
+      const { container, wavesurfer } = zoomInAndNarrow(exponentialZooming)
+
+      // Zooming in keeps 800 px/s instead of jumping down to the new width of 300
+      container.dispatchEvent(new WheelEvent('wheel', { deltaY: -20, deltaX: 0 }))
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(800)
+
+      container.dispatchEvent(
+        createTouchEvent('touchstart', [
+          [40, 0],
+          [50, 0],
+        ]),
+      )
+      container.dispatchEvent(
+        createTouchEvent('touchmove', [
+          [35, 0],
+          [50, 0],
+        ]),
+      )
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(800)
+      container.dispatchEvent(createTouchEvent('touchend', []))
+
+      // Zooming out starts from 800 px/s. Linear: 800 - 20 * 0.5 = 790.
+      // Exponential: 800 * (start 400 / maxZoom 800) = 400.
+      container.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, deltaX: 0 }))
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(exponentialZooming ? 400 : 790)
+    },
+  )
+
+  test('keeps the exponential wheel steps when the container gets narrower than the zoom they started from', () => {
+    const { container, wavesurfer } = zoomInAndNarrow(true)
+
+    // Each step out halves the zoom (start 400 / maxZoom 800 at the first step) down to the new
+    // fit-to-width of 300 / 2 = 150 px/s, instead of stopping at 400 where the live maximum meets the start
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, deltaX: 0 }))
+    expect(wavesurfer.zoom).toHaveBeenLastCalledWith(400)
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, deltaX: 0 }))
+    expect(wavesurfer.zoom).toHaveBeenLastCalledWith(200)
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, deltaX: 0 }))
+    expect(wavesurfer.zoom).toHaveBeenLastCalledWith(150)
+
+    // Pinch from a finger distance of 10 to 15: 150 * 1.5 = 225 px/s
+    container.dispatchEvent(
+      createTouchEvent('touchstart', [
+        [40, 0],
+        [50, 0],
+      ]),
+    )
+    container.dispatchEvent(
+      createTouchEvent('touchmove', [
+        [35, 0],
+        [50, 0],
+      ]),
+    )
+    expect(wavesurfer.zoom).toHaveBeenLastCalledWith(225)
+    container.dispatchEvent(createTouchEvent('touchend', []))
+
+    // A step out halves it again, below fit-to-width: 150, instead of zooming in towards the live maximum of 300
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: 20, deltaX: 0 }))
+    expect(wavesurfer.zoom).toHaveBeenLastCalledWith(150)
+  })
+
   test('lets the page scroll (no preventDefault, no zoom) before the audio is decoded', () => {
     const { container, wrapper } = createDom()
     const { wavesurfer } = createWaveSurfer(container, wrapper, 0)
