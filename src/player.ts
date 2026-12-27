@@ -221,6 +221,9 @@ class Player {
     this.mediaScope.add(
       this.onMediaEvent('ratechange', () => {
         this._playbackRate.set(this.media.playbackRate)
+        // Another rate was chosen, e.g. in the native controls. A new source
+        // changes the rate too, but the media can't play yet then
+        if (this.isReady() && this.media.playbackRate !== this.pendingRate) this.pendingRate = null
       }),
     )
   }
