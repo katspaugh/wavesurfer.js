@@ -328,6 +328,27 @@ describe('Player', () => {
     expect(state.currentTime).toBe(10)
   })
 
+  test('currentTimeSignal keeps a deferred seek when the new source rewinds the media', () => {
+    const { media, state } = createSeekableMedia()
+    const player = new TestPlayer({ media })
+    state.readyState = 3
+    media.dispatchEvent(new Event('canplay'))
+    player.setTime(20)
+
+    // A new source rewinds the media at once, but its 'timeupdate' for that comes later
+    player.setSource('https://example.com/replacement.mp3')
+    state.readyState = 0
+    state.currentTime = 0
+    player.setTime(5)
+    expect(player.currentTimeSignal.value).toBe(5)
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(player.currentTimeSignal.value).toBe(5)
+
+    state.readyState = 3
+    media.dispatchEvent(new Event('canplay'))
+    expect(state.currentTime).toBe(5)
+  })
+
   test('defers seeks again after the media is emptied', () => {
     const { media, state } = createSeekableMedia()
     const player = new Player({ media })

@@ -162,7 +162,8 @@ class Player {
     // Time tracking
     this.mediaScope.add(
       this.onMediaEvent('timeupdate', () => {
-        this._currentTime.set(this.media.currentTime)
+        // A seek that waits for the media to be able to play is still the time to report
+        this._currentTime.set(this.getCurrentTime())
       }),
     )
 
@@ -279,6 +280,8 @@ class Player {
 
     this.revokeSrc()
     const newSrc = blob instanceof Blob && (this.canPlayType(blob.type) || !url) ? URL.createObjectURL(blob) : url
+    // The state showed the seek that is dropped here: report where the media really is
+    if (this.pendingTime != null) this._currentTime.set(this.media.currentTime)
     this.pendingTime = null
     this.hasBeenPlayable = false
 
@@ -425,6 +428,8 @@ class Player {
       this.hasBeenPlayable = true
     } else if (!this.hasBeenPlayable) {
       this.pendingTime = currentTime
+      // The media fires no event for a seek it hasn't made yet
+      this._currentTime.set(currentTime)
       return
     }
     this.pendingTime = null
