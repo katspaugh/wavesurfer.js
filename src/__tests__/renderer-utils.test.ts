@@ -63,7 +63,7 @@ describe('renderer-utils', () => {
         halfHeight: 25,
         barWidth: 4,
         barGap: 2,
-        barRadius: 3,
+        barRadius: 6,
         barIndexScale: 100 / ((4 + 2) * 10),
         barSpacing: 6,
         barMinHeight: 0,

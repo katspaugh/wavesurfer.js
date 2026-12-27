@@ -66,7 +66,7 @@ export function calculateBarRenderConfig({
 }) {
   const halfHeight = height / 2
   const { barWidth, barGap } = resolveBarDimensions(options, pixelRatio)
-  const barRadius = options.barRadius || 0
+  const barRadius = options.barRadius ? options.barRadius * pixelRatio : 0
   const barMinHeight = options.barMinHeight ? options.barMinHeight * pixelRatio : 0
   const spacing = barWidth + barGap || 1
   const barIndexScale = length > 0 ? width / spacing / length : 0
