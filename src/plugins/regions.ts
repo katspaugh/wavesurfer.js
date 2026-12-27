@@ -652,7 +652,8 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
   }
 
   private onEndResizing(side: UpdateSide) {
-    if (!this.canResize(side)) return
+    // A side that was resized gets its event, also when resizing was turned off during the drag
+    if (!this.canResize(side) && this.updatingSide !== side) return
     this.emit('update-end', side)
     this.updatingSide = undefined
   }
