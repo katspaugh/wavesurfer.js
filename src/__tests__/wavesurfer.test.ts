@@ -131,6 +131,22 @@ describe('WaveSurfer public methods', () => {
     expect(ws.getDuration()).toBe(5)
   })
 
+  test('setOptions({ peaks }) draws the new peaks with the current duration', () => {
+    const ws = createWs()
+    // Nothing to replace before the audio is decoded
+    ws.setOptions({ peaks: [[0, 1]] })
+    expect(ws.getDecodedData()).toBeNull()
+    expect(getRenderer().setAudioData).not.toHaveBeenCalled()
+
+    ws.setOptions({ peaks: [[0, 1]], duration: 100 })
+    ws.setOptions({ peaks: [[0.5, 0.25, 1]] })
+
+    const decoded = ws.getDecodedData()!
+    expect(Array.from(decoded.getChannelData(0))).toEqual([0.5, 0.25, 1])
+    expect(decoded.duration).toBe(100)
+    expect(getRenderer().setAudioData).toHaveBeenLastCalledWith(decoded)
+  })
+
   test('registerPlugin adds and removes plugin', () => {
     const ws = createWs()
     class TestPlugin extends BasePlugin<{ destroy: [] }, {}> {}

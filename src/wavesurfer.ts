@@ -581,9 +581,11 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       }
       this.setDecodedData(Decoder.createBuffer(channelData, options.duration))
     }
-    if (options.peaks && options.duration) {
-      // Create new decoded data buffer from peaks and duration
-      this.setDecodedData(Decoder.createBuffer(options.peaks, options.duration))
+    if (options.peaks) {
+      // Peaks without a duration replace those of the current audio.
+      // Without decoded data there is nothing to replace: the option is just stored.
+      const duration = options.duration || (this.decodedData && this.getDuration())
+      if (duration) this.setDecodedData(Decoder.createBuffer(options.peaks, duration))
     }
     // Turning dragToSeek off drops a drag in progress, so there is no drag end to seek on
     if (!this.options.dragToSeek) this.isDragSeekPending = false
