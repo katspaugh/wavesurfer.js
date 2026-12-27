@@ -45,17 +45,16 @@ const defaultOptions = {
   height: 20,
   timeOffset: 0,
   formatTimeCallback: (seconds: number) => {
-    const rounded = Math.round(seconds * 1000) / 1000
-    if (rounded >= 60) {
-      // calculate minutes and seconds from seconds count
-      // round first, so 119.6 (or a drifted 119.99999) carries into "2:00" instead of "1:60"
-      const totalSeconds = Math.round(seconds)
-      const minutes = Math.floor(totalSeconds / 60)
-      seconds = totalSeconds % 60
+    // round first, so a drifted 119.99999 carries into "2:00" instead of "1:60"
+    const milliseconds = Math.round(seconds * 1000)
+    if (milliseconds >= 60000) {
+      // calculate minutes and seconds, which keep their fraction: "1:00.5"
+      const minutes = Math.floor(milliseconds / 60000)
+      seconds = (milliseconds % 60000) / 1000
       const paddedSeconds = `${seconds < 10 ? '0' : ''}${seconds}`
       return `${minutes}:${paddedSeconds}`
     }
-    return `${rounded}`
+    return `${milliseconds / 1000}`
   },
 }
 

@@ -125,6 +125,21 @@ describe('TimelinePlugin', () => {
     expect(labels).toEqual(['0', '10', '20', '30', '40', '50', '1:00', '1:10', '1:20', '1:30', '1:40', '1:50', '2:00'])
   })
 
+  test('default labels keep the fraction of a second after the first minute', () => {
+    const wavesurfer = createWaveSurfer(71, 7100)
+    const plugin = TimelinePlugin.create({ duration: 71, timeInterval: 0.25, primaryLabelInterval: 0.25 })
+
+    plugin._init(wavesurfer as any)
+
+    const labels = Array.from(
+      wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part^="timeline-notch"]'),
+      (notch) => notch.textContent,
+    )
+    expect(labels.slice(238, 246)).toEqual(['59.5', '59.75', '1:00', '1:00.25', '1:00.5', '1:00.75', '1:01', '1:01.25'])
+    expect(labels[282]).toBe('1:10.5')
+    expect(new Set(labels).size).toBe(labels.length)
+  })
+
   const labelsOf = (wavesurfer: ReturnType<typeof createWaveSurfer>, mode: 'primary' | 'secondary') =>
     Array.from(
       wavesurfer.getWrapper().querySelectorAll<HTMLElement>(`[part~="timeline-notch-${mode}"]`),
