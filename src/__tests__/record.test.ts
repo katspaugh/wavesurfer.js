@@ -532,6 +532,44 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
       }
     })
 
+    it('overrides the options again when a new recording starts while one is paused', async () => {
+      let drawWaveform!: () => void
+      const intervalSpy = jest.spyOn(global, 'setInterval').mockImplementation(((callback: () => void) => {
+        drawWaveform = callback
+        return 1
+      }) as typeof setInterval)
+      const plugin = RecordPlugin.create({ continuousWaveform: true, continuousWaveformDuration: 5 })
+      const wavesurfer = { ...createHost({ interact: true, minPxPerSec: 0 }), replacePeaks: jest.fn(() => true) }
+      plugin._init(wavesurfer as never)
+
+      try {
+        await plugin.startRecording()
+        const recorder = plugin.__recordInternalsForTests().mediaRecorder as unknown as MockMediaRecorder
+        drawWaveform()
+        await flushMicrotasks()
+
+        plugin.pauseRecording()
+        recorder.onpause?.()
+        expect(wavesurfer.options).toMatchObject({ interact: true, minPxPerSec: 0 })
+
+        // The paused recording is now the media source
+        wavesurfer.getDuration = () => 0.5
+        wavesurfer.load.mockClear()
+        await plugin.startRecording()
+        drawWaveform()
+        await flushMicrotasks()
+        expect(wavesurfer.options).toMatchObject({ interact: false, minPxPerSec: 100 })
+        expect(wavesurfer.load).toHaveBeenCalledWith('', [expect.anything()], 5)
+
+        plugin.stopRecording()
+        await flushMicrotasks()
+        expect(wavesurfer.options).toMatchObject({ interact: true, minPxPerSec: 0 })
+      } finally {
+        plugin.destroy()
+        intervalSpy.mockRestore()
+      }
+    })
+
     it('keeps the overrides when the pause event arrives after the recording resumed', async () => {
       const plugin = RecordPlugin.create({ scrollingWaveform: true })
       const onPause = jest.fn()

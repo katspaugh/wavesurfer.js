@@ -577,6 +577,14 @@ function setupRecord(
     mediaRecorder = null
   }
 
+  /** Go back to the live preview after a paused recording was rendered, which restored the host options */
+  const overrideHostOptionsAgain = () => {
+    if (micStream && !originalOptions) {
+      overrideHostOptions()
+      micStream.reload()
+    }
+  }
+
   const startRecording = async (deviceOptions?: RecordPluginDeviceOptions) => {
     const recordStream = stream || (await startMic(deviceOptions))
     if (stream !== recordStream) throw new DOMException('The microphone was stopped before recording', 'AbortError')
@@ -594,6 +602,7 @@ function setupRecord(
       previousRecorder.onstop = null
       previousRecorder.stop()
       frameScheduler.stop()
+      overrideHostOptionsAgain()
     }
 
     // A fresh recorder per session: reusing the old instance would keep its
@@ -709,11 +718,7 @@ function setupRecord(
 
   const resumeRecording = () => {
     if (isPaused()) {
-      // Rendering the paused recording restored the host options
-      if (micStream && !originalOptions) {
-        overrideHostOptions()
-        micStream.reload()
-      }
+      overrideHostOptionsAgain()
       isWaveformPaused = false
       mediaRecorder?.resume()
       lastStartTime = performance.now()
