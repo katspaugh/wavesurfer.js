@@ -1205,4 +1205,28 @@ describe('SpectrogramPlugin with the splitChannels option of the waveform', () =
     await flush()
     expect(posted()).toHaveLength(2)
   })
+
+  it('follows a change of the option in windowed mode', async () => {
+    const waveformOptions: { splitChannels?: object[] } = {}
+    const stereo = { ...makeBuffer(), numberOfChannels: 2 } as AudioBuffer
+    const h = createPlugin({ rendering: 'windowed', height: 100, labels: true }, { buffer: stereo, waveformOptions })
+    const labels = h.element.querySelector('[part="spec-labels"]') as HTMLCanvasElement
+    const redraw = async () => {
+      h.emitter.emit('redraw')
+      jest.advanceTimersByTime(16)
+      respond(
+        lastPosted(),
+        lastPosted().options.splitChannels ? [...makeFrequencies(), ...makeFrequencies()] : makeFrequencies(),
+      )
+      await flush()
+      return [h.element.style.height, labels.height, ...posted().map((r) => r.options.splitChannels)]
+    }
+
+    expect(await redraw()).toEqual(['100px', 100, false])
+    waveformOptions.splitChannels = [{}, {}]
+    expect(await redraw()).toEqual(['200px', 200, false, true])
+    expect(await redraw()).toEqual(['200px', 200, false, true])
+    waveformOptions.splitChannels = undefined
+    expect(await redraw()).toEqual(['100px', 100, false, true, false])
+  })
 })
