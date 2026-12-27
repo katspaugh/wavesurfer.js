@@ -641,16 +641,18 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     this._onUpdate(dx, undefined, undefined, this.autoScrollDirection)
   }
 
+  private canResize(side: UpdateSide): boolean {
+    return this.resize && (side === 'start' ? this.resizeStart : this.resizeEnd)
+  }
+
   private onResize(dx: number, side: UpdateSide) {
-    if (!this.resize) return
-    if (!this.resizeStart && side === 'start') return
-    if (!this.resizeEnd && side === 'end') return
+    if (!this.canResize(side)) return
     // Resizing may only auto-scroll toward the handle being dragged
     this._onUpdate(dx, side, undefined, side === 'start' ? 'left' : 'right')
   }
 
   private onEndResizing(side: UpdateSide) {
-    if (!this.resize) return
+    if (!this.canResize(side)) return
     this.emit('update-end', side)
     this.updatingSide = undefined
   }
