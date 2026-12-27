@@ -160,6 +160,21 @@ describe('TimelinePlugin', () => {
     expect(labelsOf(wavesurfer, 'secondary')).toEqual(['0.008', '0.015', '0.023', '0.03', '0.045'])
   })
 
+  test('labels every n-th notch, without the default interval, when a label spacing is set', () => {
+    const wavesurfer = createWaveSurfer(25, 1000)
+    const plugin = TimelinePlugin.create({
+      duration: 25,
+      timeInterval: 1,
+      primaryLabelSpacing: 4,
+      secondaryLabelSpacing: 6,
+    })
+
+    plugin._init(wavesurfer as any)
+
+    expect(labelsOf(wavesurfer, 'primary')).toEqual(['0', '4', '8', '12', '16', '20', '24'])
+    expect(labelsOf(wavesurfer, 'secondary')).toEqual(['6', '18'])
+  })
+
   test('still labels the notch nearest each interval when notches do not divide it', () => {
     const wavesurfer = createWaveSurfer(3, 300)
     const plugin = TimelinePlugin.create({
