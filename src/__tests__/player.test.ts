@@ -948,4 +948,13 @@ describe('setTime before metadata', () => {
 
     player.destroy()
   })
+
+  test('applies the playback rate at once to a WebAudioPlayer, which may never fire canplay', () => {
+    // A WebAudioPlayer has no readyState
+    const media = { playbackRate: 1, addEventListener: jest.fn(), removeEventListener: jest.fn() }
+    const player = new Player({ media: media as unknown as HTMLMediaElement, playbackRate: 2 })
+
+    expect(media.playbackRate).toBe(2)
+    expect(player.playbackRateSignal.value).toBe(2)
+  })
 })

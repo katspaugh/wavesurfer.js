@@ -101,8 +101,9 @@ class Player {
     const { playbackRate } = options
     if (playbackRate != null) {
       this.pendingRate = playbackRate
-      // The app's own media may be past its 'canplay' event already
-      if (this.media.readyState >= HAVE_FUTURE_DATA) {
+      // The app's own media may be past its 'canplay' event already, and a WebAudioPlayer
+      // that plays from peaks alone never fires one
+      if (this.isReady()) {
         this.media.playbackRate = playbackRate
         // The 'ratechange' event comes later, and the state must not differ from the media until then
         this._playbackRate.set(this.media.playbackRate)
