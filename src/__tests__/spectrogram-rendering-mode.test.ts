@@ -849,6 +849,52 @@ describe('external container zoom and scroll sync (#4023)', () => {
     expect(wrapper.style.width).toBe('6000px')
     expect(scrollEl.style.overflowX).toBe('auto')
 
+    scrollEl.scrollLeft = 2000
+    scrollEl.dispatchEvent(new Event('scroll'))
+    ws.emit('redraw')
+    expect(scrollEl.scrollLeft).toBe(2000)
+
+    plugin.destroy()
+  })
+
+  it('keeps external scroll position on redraw when wavesurfer scroll is clamped below it', () => {
+    const extContainer = document.createElement('div')
+    Object.defineProperty(extContainer, 'clientWidth', { value: 400, configurable: true })
+
+    let wsScroll = 0
+    const setScroll = jest.fn((px: number) => {
+      wsScroll = Math.max(0, Math.min(1200, px))
+    })
+    const ws = createEmitterWaveSurfer({
+      options: { fillParent: true, minPxPerSec: 200 },
+      getWidth: () => 800,
+      getScroll: () => wsScroll,
+      setScroll,
+    })
+    Object.defineProperty(ws.getWrapper(), 'offsetWidth', { value: 2000, configurable: true })
+
+    const plugin: any = SpectrogramPlugin.create({ container: extContainer })
+    plugin._init(ws as any)
+
+    const scrollEl = extContainer.firstElementChild as HTMLElement
+    Object.defineProperty(scrollEl, 'clientWidth', { value: 400, configurable: true })
+
+    ws.emit('redraw')
+
+    scrollEl.scrollLeft = 1500
+    scrollEl.dispatchEvent(new Event('scroll'))
+    expect(wsScroll).toBe(1200)
+
+    ws.emit('scroll')
+    expect(scrollEl.scrollLeft).toBe(1500)
+
+    ws.emit('redraw')
+    expect(scrollEl.scrollLeft).toBe(1500)
+
+    wsScroll = 500
+    ws.emit('scroll')
+    expect(scrollEl.scrollLeft).toBe(500)
+
     plugin.destroy()
   })
 })

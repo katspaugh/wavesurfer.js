@@ -254,4 +254,120 @@ describe('WaveSurfer Spectrogram external container', () => {
       })
     })
   })
+
+  it('keeps external spectrogram scroll position across redraws when waveform scroll has not changed', () => {
+    cy.visit('cypress/e2e/index.html')
+    cy.window().then((win) => {
+      return new Promise((resolve, reject) => {
+        const waveformContainer = win.document.querySelector(id)
+        const spectrogramContainer = win.document.querySelector('#otherWaveform')
+        waveformContainer.style.width = '800px'
+        spectrogramContainer.style.width = '400px'
+
+        const spectrogram = win.Spectrogram.create({
+          container: spectrogramContainer,
+          height: 100,
+          useWebWorker: false,
+        })
+        const ws = win.WaveSurfer.create({
+          container: id,
+          height: 100,
+          minPxPerSec: 200,
+          url: '../../examples/audio/demo.wav',
+          plugins: [spectrogram],
+        })
+        win.wavesurfer = ws
+
+        ws.once('error', reject)
+        spectrogram.once('ready', () => {
+          const extScroll = spectrogramContainer.firstElementChild
+          const maxWsScroll = ws.getWrapper().offsetWidth - 800
+          const targetExtScroll = Math.min(extScroll.scrollWidth - extScroll.clientWidth, maxWsScroll + 200)
+
+          expect(targetExtScroll).to.be.greaterThan(maxWsScroll)
+          extScroll.scrollLeft = targetExtScroll
+
+          win.requestAnimationFrame(() => {
+            win.requestAnimationFrame(() => {
+              ws.setOptions({ height: 90 })
+              win.requestAnimationFrame(() => {
+                win.requestAnimationFrame(() => {
+                  win.requestAnimationFrame(() => {
+                    try {
+                      expect(ws.getScroll()).to.be.closeTo(maxWsScroll, 1)
+                      expect(extScroll.scrollLeft).to.be.closeTo(targetExtScroll, 1)
+                      ws.destroy()
+                      resolve()
+                    } catch (err) {
+                      ws.destroy()
+                      reject(err)
+                    }
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  })
+
+  it('keeps windowed external spectrogram scroll position across redraws when minPxPerSec is 0', () => {
+    cy.visit('cypress/e2e/index.html')
+    cy.window().then((win) => {
+      return new Promise((resolve, reject) => {
+        const waveformContainer = win.document.querySelector(id)
+        const spectrogramContainer = win.document.querySelector('#otherWaveform')
+        waveformContainer.style.width = '600px'
+        spectrogramContainer.style.width = '600px'
+
+        const spectrogram = win.Spectrogram.create({
+          container: spectrogramContainer,
+          height: 100,
+          rendering: 'windowed',
+          useWebWorker: false,
+        })
+        const ws = win.WaveSurfer.create({
+          container: id,
+          height: 100,
+          minPxPerSec: 0,
+          url: '../../examples/audio/demo.wav',
+          plugins: [spectrogram],
+        })
+        win.wavesurfer = ws
+
+        ws.once('error', reject)
+        spectrogram.once('ready', () => {
+          const extScroll = spectrogramContainer.firstElementChild
+          const maxExtScroll = extScroll.scrollWidth - extScroll.clientWidth
+          const targetExtScroll = Math.min(maxExtScroll, 300)
+
+          expect(maxExtScroll).to.be.greaterThan(100)
+          expect(ws.getScroll()).to.equal(0)
+          extScroll.scrollLeft = targetExtScroll
+
+          win.requestAnimationFrame(() => {
+            win.requestAnimationFrame(() => {
+              ws.setOptions({ height: 90 })
+              win.requestAnimationFrame(() => {
+                win.requestAnimationFrame(() => {
+                  win.requestAnimationFrame(() => {
+                    try {
+                      expect(ws.getScroll()).to.equal(0)
+                      expect(extScroll.scrollLeft).to.be.closeTo(targetExtScroll, 1)
+                      ws.destroy()
+                      resolve()
+                    } catch (err) {
+                      ws.destroy()
+                      reject(err)
+                    }
+                  })
+                })
+              })
+            })
+          })
+        })
+      })
+    })
+  })
 })

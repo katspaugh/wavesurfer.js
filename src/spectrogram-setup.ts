@@ -592,6 +592,7 @@ export function spectrogramSetup(
   let externalScrollContainer: HTMLElement | null = null
   let lastSyncedScrollLeft: number | null = null
   let lastSyncedWsScroll: number | null = null
+  let lastObservedWsScroll: number | null = null
 
   // Tolerant of a missing wavesurfer/wrapper (`?.` + `|| 0`, not a direct dereference): windowed
   // mode calls this far more eagerly than full mode (from timeupdate/scroll/redraw listeners,
@@ -610,13 +611,19 @@ export function spectrogramSetup(
     return ctx.wavesurfer?.options.fillParent ? Math.max(pxWidth, containerWidth) : pxWidth || containerWidth
   }
 
-  function syncScrollFromWavesurfer(force = false): void {
+  function syncScrollFromWavesurfer(onlyIfWsChanged = false): void {
     if (!externalScrollContainer || !ctx.wavesurfer?.getWrapper?.()?.offsetWidth) return
     const target = ctx.wavesurfer.getScroll?.() ?? 0
-    if (!force && lastSyncedWsScroll !== null && Math.abs(target - lastSyncedWsScroll) < 0.5) {
+    if (lastSyncedWsScroll !== null && Math.abs(target - lastSyncedWsScroll) < 0.5) {
+      if (!onlyIfWsChanged) {
+        lastSyncedWsScroll = null
+      }
       return
     }
     lastSyncedWsScroll = null
+    if (onlyIfWsChanged && lastObservedWsScroll !== null && Math.abs(target - lastObservedWsScroll) < 0.5) {
+      return
+    }
     const prev = externalScrollContainer.scrollLeft
     if (Math.abs(prev - target) >= 1) {
       externalScrollContainer.scrollLeft = target
@@ -624,6 +631,9 @@ export function spectrogramSetup(
       if (actual !== prev) {
         lastSyncedScrollLeft = actual
       }
+      lastObservedWsScroll = actual
+    } else {
+      lastObservedWsScroll = target
     }
   }
 
@@ -640,6 +650,10 @@ export function spectrogramSetup(
     wrapper.style.overflowX = 'hidden'
     wrapper.style.overflowY = 'hidden'
     externalScrollContainer.style.overflowX = scrollable ? 'auto' : 'hidden'
+    if (!scrollable && externalScrollContainer.scrollLeft !== 0) {
+      externalScrollContainer.scrollLeft = 0
+      lastSyncedScrollLeft = null
+    }
     syncScrollFromWavesurfer(true)
   }
 
@@ -789,7 +803,10 @@ export function spectrogramSetup(
     },
     setTimer: (fn, ms) => ctx.scope.timeout(fn, ms),
     onError: emitAsError,
-    emitReady: () => ctx.emit('ready'),
+    emitReady: () => {
+      syncExternalLayout()
+      ctx.emit('ready')
+    },
   })
 
   async function loadFrequenciesData(url: string | URL): Promise<void> {
@@ -1209,6 +1226,7 @@ export function spectrogramSetup(
           if (Math.abs(prev - scrollLeft) >= 1) {
             ctx.wavesurfer.setScroll?.(scrollLeft)
             const actual = ctx.wavesurfer.getScroll?.() ?? 0
+            lastObservedWsScroll = actual
             if (actual !== prev) {
               lastSyncedWsScroll = actual
             }
