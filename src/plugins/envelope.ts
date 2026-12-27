@@ -54,6 +54,8 @@ type PolylineCallbacks = {
 }
 
 class Polyline {
+  /** False when it was created in a hidden container: an SVG with an empty viewBox is never drawn */
+  readonly hasSize: boolean
   private svg: SVGSVGElement
   private options: Options
   // Interior vertices in SVG list order; the first and last SVG vertices are fixed endpoints.
@@ -76,6 +78,7 @@ class Polyline {
 
     const width = wrapper.clientWidth
     const height = wrapper.clientHeight
+    this.hasSize = width > 0 && height > 0
 
     // SVG element
     const svg = createElement(
@@ -465,6 +468,14 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
       })
     }
 
+    function drawPolyline(duration: number) {
+      initPolyline()
+
+      points.forEach((point) => {
+        addPolyPoint(point, duration)
+      })
+    }
+
     function addPoint(point: EnvelopePoint) {
       // Post-destroy: public mutators are silent no-ops (matches core WaveSurfer)
       if (ctx.scope.disposed) return
@@ -527,11 +538,7 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
     ctx.scope.add(
       ctx.wavesurfer.on('decode', (duration) => {
         lastDuration = duration
-        initPolyline()
-
-        points.forEach((point) => {
-          addPolyPoint(point, duration)
-        })
+        drawPolyline(duration)
       }),
     )
 
@@ -546,6 +553,11 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
       ctx.wavesurfer.on('redraw', () => {
         // setOptions({ duration }) redraws the waveform without a 'decode' event
         updateDuration()
+        // The container was hidden when the polyline was drawn, and it is visible now
+        const { clientWidth, clientHeight } = ctx.wavesurfer.getWrapper()
+        if (polyline && !polyline.hasSize && lastDuration && clientWidth && clientHeight) {
+          drawPolyline(lastDuration)
+        }
         polyline?.update()
       }),
     )
