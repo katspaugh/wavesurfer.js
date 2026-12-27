@@ -234,10 +234,13 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
       notchElements.length = 0
       const pxPerSec = (ctx.wavesurfer.getWrapper().scrollWidth || timelineWrapper.scrollWidth) / duration
       const timeInterval = opts.timeInterval ?? defaultTimeInterval(pxPerSec)
-      const primaryLabelInterval = opts.primaryLabelInterval ?? defaultPrimaryLabelInterval(pxPerSec)
       const primaryLabelSpacing = opts.primaryLabelSpacing
-      const secondaryLabelInterval = opts.secondaryLabelInterval ?? defaultSecondaryLabelInterval(pxPerSec)
       const secondaryLabelSpacing = opts.secondaryLabelSpacing
+      // A spacing replaces the default interval, or the labels of both would be drawn
+      const primaryLabelInterval =
+        opts.primaryLabelInterval ?? (primaryLabelSpacing ? Infinity : defaultPrimaryLabelInterval(pxPerSec))
+      const secondaryLabelInterval =
+        opts.secondaryLabelInterval ?? (secondaryLabelSpacing ? Infinity : defaultSecondaryLabelInterval(pxPerSec))
       const isTop = opts.insertPosition === 'beforebegin'
 
       const timeline = createElement('div', {
