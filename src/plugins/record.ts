@@ -68,8 +68,10 @@ type MicStream = {
   onEnd: () => void
   /** Clear the media source of a rendered recording with the next frame */
   reload: () => void
-  /** Add the sound up to now to the live preview, which the next frame draws */
+  /** Add the sound up to now to the live preview */
   addSound: () => void
+  /** Draw the sound added since the last frame, unless there was no frame yet */
+  drawSound: () => void
   /** Leave the sound up to now out of the live preview */
   skipSound: () => void
 }
@@ -335,14 +337,21 @@ function setupRecord(
 
     /** Add the sound since the last frame to `peaks`, where `end` is the position of this moment */
     const addPeaks = (peaks: Float32Array, end: number) => {
-      const { currentTime, sampleRate } = audioContext
-      analyser.getFloatTimeDomainData(dataArray)
-      const newSamples = Math.round((currentTime - heardUntil) * sampleRate)
+      // Sound comes in blocks. When one comes in while the samples are read, they can end before or after it:
+      // read them again. Should that happen every time, a block can be in two frames, but none is missed.
+      let timeBefore: number
+      let timeAfter = audioContext.currentTime
+      let readings = 0
+      do {
+        timeBefore = timeAfter
+        analyser.getFloatTimeDomainData(dataArray)
+        timeAfter = audioContext.currentTime
+      } while (timeAfter !== timeBefore && ++readings < 3)
+      const newSamples = Math.round((timeAfter - heardUntil) * audioContext.sampleRate)
       const firstIdx = Math.max(0, Math.floor(soundEnd))
 
-      // Sound comes in blocks. Leave it to the next frame as long as there is no new block or no new place
-      // for it, and when one came in while the samples were read: they can end before or after it.
-      if (newSamples === 0 || end <= soundEnd || audioContext.currentTime !== currentTime) {
+      // Leave the sound to the next frame as long as there is no new block or no new place for it
+      if (newSamples === 0 || end <= soundEnd) {
         peaks.fill(lastPeak, firstIdx, end + 1)
         return
       }
@@ -359,11 +368,12 @@ function setupRecord(
         }
         peaks[i] = lastPeak
       }
-      heardUntil = currentTime
+      heardUntil = timeBefore
       soundEnd = end
     }
 
     let sampleIdx = -1
+    let cursorTime = 0
     let monitorStartTime = performance.now()
     // Whether the next frame must go through a real load() (see drawWaveform)
     let needsLoad = true
@@ -422,6 +432,7 @@ function setupRecord(
 
         addPeaks(dataWindow, position)
         sampleIdx = nextSampleIdx
+        cursorTime = isRecording() ? sampleIdx / FPS : 0
       } else {
         analyser.getFloatTimeDomainData(dataArray)
         dataWindow = dataArray
@@ -429,9 +440,6 @@ function setupRecord(
     }
 
     const drawWaveform = () => {
-      if (isWaveformPaused) return
-      addSound()
-
       // Render the waveform
       const wavesurfer = liveWavesurfer()
       if (wavesurfer && dataWindow) {
@@ -444,7 +452,6 @@ function setupRecord(
           const bars = layOutBars(wavesurfer, windowDuration)
           if (bars && bars.across < peaks.length) peaks = peaksPerBar(peaks, scrollingFrameCount, bars)
         }
-        const cursorTime = isRecording() && options.continuousWaveform ? sampleIdx / FPS : 0
         const afterRender = () => {
           // Re-read: a load() settles asynchronously, possibly after destroy()
           if (!options.continuousWaveform) return
@@ -500,7 +507,11 @@ function setupRecord(
       source?.disconnect()
       audioContext?.close()
     })
-    micScope.interval(drawWaveform, 1000 / FPS)
+    micScope.interval(() => {
+      if (isWaveformPaused) return
+      addSound()
+      drawWaveform()
+    }, 1000 / FPS)
 
     return {
       onDestroy: () => micScope.dispose(),
@@ -518,6 +529,9 @@ function setupRecord(
         needsLoad = true
       },
       addSound,
+      drawSound: () => {
+        if (!needsLoad) drawWaveform()
+      },
       skipSound,
     }
   }
@@ -737,8 +751,13 @@ function setupRecord(
 
   const stopRecording = () => {
     if (isActive()) {
+      const wasRecording = isRecording()
+      if (wasRecording) micStream?.addSound()
+      isWaveformPaused = true
       mediaRecorder?.stop()
       frameScheduler.stop()
+      // Draw the sound since the last frame. Last, because a 'timeupdate' listener may call this again.
+      if (wasRecording) micStream?.drawSound()
     }
   }
 
@@ -753,6 +772,8 @@ function setupRecord(
       // Capture the actual recording time so resumed peaks keep advancing.
       lastDuration += performance.now() - lastStartTime
       duration = lastDuration
+      // Draw the sound since the last frame. Last, because a 'timeupdate' listener may call this again.
+      micStream?.drawSound()
     }
   }
 
