@@ -124,8 +124,9 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
     let miniWavesurfer: WaveSurfer | null = null
     let miniScope = ctx.scope.child()
-    // The decoded data that the minimap shows, and whether it has finished loading it
+    // The decoded data and the duration that the minimap shows, and whether it has finished loading them
     let miniData: AudioBuffer | null = null
+    let miniDuration = 0
     let isMiniReady = false
     // Cancel function for the pending debounced-seek timeout, registered on
     // ctx.scope (not miniScope) so it survives a minimap reinit (e.g. on
@@ -241,15 +242,17 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     // While the minimap is still loading, its own data would replace the new one: 'ready' calls this again.
     function updateMinimapData() {
       const data = ctx.wavesurfer.getDecodedData()
-      if (!data || data === miniData) return
+      // Not the duration of the data: loaded media keeps its own one, and the current time refers to that
+      const duration = ctx.wavesurfer.getDuration()
+      if (!data || (data === miniData && duration === miniDuration)) return
       if (!miniWavesurfer) {
         initMinimap()
         return
       }
       if (!isMiniReady) return
       miniData = data
-      // Not the duration of the data: loaded media keeps its own one, and the current time refers to that
-      miniWavesurfer.setOptions({ peaks: getPeaks(data), duration: ctx.wavesurfer.getDuration() })
+      miniDuration = duration
+      miniWavesurfer.setOptions({ peaks: getPeaks(data), duration })
       syncMinimapPosition(ctx.wavesurfer.getCurrentTime())
     }
 
@@ -260,6 +263,8 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
       if (!data) return
 
       miniData = data
+      // As in updateMinimapData()
+      miniDuration = ctx.wavesurfer.getDuration()
       miniWavesurfer = WaveSurfer.create({
         ...opts,
         container: minimapWrapper,
@@ -268,7 +273,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
         url: undefined,
         media: undefined,
         peaks: getPeaks(data),
-        duration: data.duration,
+        duration: miniDuration,
       })
 
       syncMinimapPosition(ctx.wavesurfer.getCurrentTime())
@@ -325,6 +330,14 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     ctx.scope.add(
       ctx.wavesurfer.on('decode', () => {
         initMinimap()
+      }),
+    )
+
+    // Given peaks are decoded before the media has loaded its metadata, so its duration can come later.
+    // Without a minimap there is nothing to update: 'decode' creates it.
+    ctx.scope.add(
+      ctx.state.duration.subscribe(() => {
+        if (miniWavesurfer) updateMinimapData()
       }),
     )
 
