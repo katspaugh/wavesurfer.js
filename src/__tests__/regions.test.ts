@@ -1758,3 +1758,85 @@ describe('Label stacking and the regions in the DOM', () => {
     expect(second.content?.style.marginTop).toBe('12px')
   })
 })
+
+describe('Region length limits stop the dragged edge', () => {
+  beforeEach(() => {
+    jest.useFakeTimers()
+    installMatchMediaStub()
+  })
+
+  afterEach(() => {
+    jest.runOnlyPendingTimers()
+    jest.useRealTimers()
+    document.body.innerHTML = ''
+    jest.clearAllMocks()
+  })
+
+  // Width 100 px: 1 px is 0.1 s with the default 10 s of audio
+  const setup = (duration = 10) => {
+    const wavesurfer = createWaveSurfer(duration)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const wrapper = wavesurfer.getWrapper()
+    mockRect(wrapper, { left: 0, top: 0, width: 100, height: 100 })
+    mockRect(wrapper.querySelector<HTMLElement>('[part="regions-container"]')!, {
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 100,
+    })
+    return { plugin, wrapper }
+  }
+
+  const drag = (target: Element, from: number, to: number) => {
+    target.dispatchEvent(new MouseEvent('pointerdown', { clientX: from, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: to, cancelable: true }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: to }))
+  }
+
+  test.each([
+    ['end handle at maxLength', { start: 4, end: 5, maxLength: 3 }, 'right', 50, [4, 7]],
+    ['start handle at maxLength', { start: 5, end: 6, maxLength: 3 }, 'left', -50, [3, 6]],
+    ['end handle at minLength', { start: 4, end: 7, minLength: 1 }, 'right', -50, [4, 5]],
+    ['start handle at minLength', { start: 4, end: 7, minLength: 1 }, 'left', 50, [6, 7]],
+    ['region at the start of the audio', { start: 0, end: 1, maxLength: 3 }, 'right', 50, [0, 3]],
+    ['region at the end of the audio', { start: 9, end: 10, maxLength: 3 }, 'left', -50, [7, 10]],
+    // A region already past a limit keeps its length as the limit, so it doesn't jump
+    ['shrinking the end of a too long region', { start: 2, end: 8, maxLength: 3 }, 'right', -5, [2, 7.5]],
+    ['shrinking the start of a too long region', { start: 2, end: 8, maxLength: 3 }, 'left', 5, [2.5, 8]],
+    ['growing the end of a too long region', { start: 2, end: 8, maxLength: 3 }, 'right', 10, [2, 8]],
+    ['growing the start of a too long region', { start: 2, end: 8, maxLength: 3 }, 'left', -10, [2, 8]],
+    ['growing the end of a too short region', { start: 4, end: 5, minLength: 3 }, 'right', 5, [4, 5.5]],
+    ['growing the start of a too short region', { start: 4, end: 5, minLength: 3 }, 'left', -5, [3.5, 5]],
+    ['shrinking the end of a too short region', { start: 4, end: 5, minLength: 3 }, 'right', -5, [4, 5]],
+    ['shrinking the start of a too short region', { start: 4, end: 5, minLength: 3 }, 'left', 5, [4, 5]],
+    ['end handle past the start without minLength', { start: 4, end: 5 }, 'right', -50, [4, 5]],
+  ] as const)('resizing: %s', (_, options, side, dx, [start, end]) => {
+    const { plugin } = setup()
+    const region = plugin.addRegion(options)
+    jest.runOnlyPendingTimers()
+
+    drag(region.element!.querySelector(`[part~="region-handle-${side}"]`)!, 50, 50 + dx)
+
+    expect(region.start).toBeCloseTo(start)
+    expect(region.end).toBeCloseTo(end)
+  })
+
+  test.each([
+    ['to the right past maxLength', 10, { maxLength: 2 }, 10, 90, [1, 3]],
+    // Dragging left, the region ends where the initial 5 px ended
+    ['to the left past maxLength', 10, { maxLength: 2 }, 90, 10, [7.5, 9.5]],
+    // 30 minutes of audio: the initial 5 px are 90 s
+    ['to the right with maxLength under 5 px', 1800, { maxLength: 10 }, 10, 30, [180, 190]],
+    ['to the left with maxLength under 5 px', 1800, { maxLength: 10 }, 50, 30, [900, 910]],
+  ] as const)('drag-creating %s', (_, duration, options, from, to, [start, end]) => {
+    const { plugin, wrapper } = setup(duration)
+    plugin.enableDragSelection(options)
+
+    drag(wrapper, from, to)
+
+    const [region] = plugin.getRegions()
+    expect(region.start).toBeCloseTo(start)
+    expect(region.end).toBeCloseTo(end)
+  })
+})
