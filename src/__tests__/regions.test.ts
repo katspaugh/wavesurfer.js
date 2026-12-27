@@ -915,6 +915,25 @@ describe('Region in/out detection on timeupdate', () => {
     expect(regionOut).toHaveBeenCalledWith(region)
   })
 
+  test('does not fire region-out for a region that was removed while it was playing', () => {
+    const wavesurfer = createWaveSurfer(20)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+
+    const removed = plugin.addRegion({ start: 5, end: 7 })
+    const kept = plugin.addRegion({ start: 5, end: 7 })
+    const regionOut = jest.fn()
+    plugin.on('region-out', regionOut)
+
+    wavesurfer.emit('timeupdate', 6)
+    removed.remove()
+    wavesurfer.emit('timeupdate', 6.1)
+    expect(regionOut).not.toHaveBeenCalled()
+
+    wavesurfer.emit('timeupdate', 8)
+    expect(regionOut.mock.calls).toEqual([[kept]])
+  })
+
   test('keeps the 0.05s window for zero-length (marker) regions', () => {
     const wavesurfer = createWaveSurfer(20)
     const plugin = RegionsPlugin.create()
