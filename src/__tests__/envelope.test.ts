@@ -139,6 +139,20 @@ describe('EnvelopePlugin volume interpolation', () => {
   })
 })
 
+// Browsers keep x as a 32-bit float
+const createRoundedPoint = () => {
+  let x = 0
+  return {
+    y: 0,
+    get x() {
+      return x
+    },
+    set x(value: number) {
+      x = Math.fround(value)
+    },
+  } as SVGPoint
+}
+
 describe('EnvelopePlugin initialization and options', () => {
   beforeAll(() => {
     installMatchMediaStub()
@@ -195,19 +209,7 @@ describe('EnvelopePlugin initialization and options', () => {
     ws.emit('decode', 10)
     const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
     mockSvgGeometry(svg)
-    // Browsers keep x as a 32-bit float
-    svg.createSVGPoint = () => {
-      let x = 0
-      return {
-        y: 0,
-        get x() {
-          return x
-        },
-        set x(value: number) {
-          x = Math.fround(value)
-        },
-      } as SVGPoint
-    }
+    svg.createSVGPoint = createRoundedPoint
 
     plugin.addPoint({ time: 3.34, volume: 0.2 })
     plugin.addPoint({ time: 3.34, volume: 1 })
@@ -389,6 +391,39 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.removePoint(second)
     expect(line.points.numberOfItems).toBe(2)
     expect(svg.querySelectorAll('ellipse')).toHaveLength(0)
+    plugin.destroy()
+  })
+
+  it('keeps the time of a point that is only dragged up or down', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    svg.createSVGPoint = createRoundedPoint
+    jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 100 } as DOMRect)
+
+    // Two points at the same time, and x is not exact: 33.400001525878906
+    plugin.addPoint({ time: 3.34, volume: 0.2 })
+    plugin.addPoint({ time: 3.34, volume: 1 })
+    const drag = (dx: number, dy: number) => {
+      const circle = svg.querySelector('ellipse') as SVGEllipseElement
+      circle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true }))
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 50 + dx, clientY: 50 + dy }))
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 50 + dx, clientY: 50 + dy }))
+    }
+
+    drag(0, -10)
+    expect(plugin.getPoints().map(({ time }) => time)).toEqual([3.34, 3.34])
+    // Towards the other point, which stops it
+    drag(10, -10)
+    expect(plugin.getPoints().map(({ time }) => time)).toEqual([3.34, 3.34])
+    expect(plugin.getPoints()[0].volume).toBeCloseTo(0.4)
+
+    drag(-10, 0)
+    expect(plugin.getPoints()[0].time).toBeCloseTo(2.34)
     plugin.destroy()
   })
 

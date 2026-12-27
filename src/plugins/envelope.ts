@@ -47,7 +47,8 @@ export type EnvelopePluginEvents = BasePluginEvents & {
 // event bus -- it is a private class with exactly one consumer (the setup
 // function below). See the eslint 'extends EventEmitter' ban (R3).
 type PolylineCallbacks = {
-  onPointMove: (point: EnvelopePoint, relativeX: number, relativeY: number) => void
+  /** `relativeX` is null when the point only moves up or down */
+  onPointMove: (point: EnvelopePoint, relativeX: number | null, relativeY: number) => void
   onPointDragout: (point: EnvelopePoint) => void
   onPointCreate: (relativeX: number, relativeY: number) => void
   onLineMove: (relativeY: number) => void
@@ -293,6 +294,9 @@ class Polyline {
       const index = this.handles.findIndex((handle) => handle.circle === circle) + Math.sign(dx)
       if (this.handles[index] && points.getItem(index + 1).x === newPoint.x) newX = newPoint.x
 
+      // The SVG rounds x, so it can't be used to set the same time again
+      const relativeX = newX === newPoint.x ? null : newX / width
+
       // Update the point and the circle position
       newPoint.x = newX
       newPoint.y = newY
@@ -300,7 +304,7 @@ class Polyline {
       circle.setAttribute('cy', newY.toString())
 
       // Emit the event passing the point and new relative coordinates
-      this.callbacks.onPointMove(refPoint, newX / width, newY / height)
+      this.callbacks.onPointMove(refPoint, relativeX, newY / height)
     })
 
     this.pointCleanups.set(refPoint, cleanup)
@@ -434,8 +438,9 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
       const wrapper = ctx.wavesurfer.getWrapper()
       polyline = new Polyline(opts, wrapper, {
         onPointMove: (point, relativeX, relativeY) => {
-          const duration = ctx.wavesurfer?.getDuration() || 0
-          point.time = relativeX * duration
+          if (relativeX !== null) {
+            point.time = relativeX * (ctx.wavesurfer?.getDuration() || 0)
+          }
           // A handle can go over the edge by its radius before the point is removed
           point.volume = Math.min(1, Math.max(0, 1 - relativeY))
 
