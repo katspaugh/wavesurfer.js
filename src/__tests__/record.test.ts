@@ -1377,4 +1377,18 @@ describe('RecordPlugin startMic destroyed during pending getUserMedia', () => {
       global.AudioContext = originalAudioContext
     }
   })
+
+  it('getAvailableAudioDevices returns an empty array without the MediaDevices API', async () => {
+    const originalMediaDevices = Object.getOwnPropertyDescriptor(navigator, 'mediaDevices')
+    Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: undefined })
+    try {
+      await expect(RecordPlugin.getAvailableAudioDevices()).resolves.toEqual([])
+    } finally {
+      if (originalMediaDevices) {
+        Object.defineProperty(navigator, 'mediaDevices', originalMediaDevices)
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).mediaDevices
+      }
+    }
+  })
 })
