@@ -273,9 +273,11 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   }
 
   // A new audio file invalidates the cached exponential-zoom baseline — reset
-  // it so the next zoom step re-derives it from the new duration.
+  // it so the next zoom step re-derives it from the new duration. The cached
+  // anchor is a time of the previous audio, so no scroll position may match it.
   const resetStartZoom = () => {
     startZoom = 0
+    lastScrollX = NaN
   }
   ctx.scope.add(ctx.wavesurfer.on('load', resetStartZoom))
   ctx.scope.add(ctx.wavesurfer.on('ready', resetStartZoom))

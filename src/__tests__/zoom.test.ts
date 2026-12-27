@@ -186,6 +186,29 @@ describe('ZoomPlugin', () => {
     expect(wavesurfer.zoom).toHaveBeenLastCalledWith(Math.min(50 * Math.pow(6400 / 2.5, 1 / 2), 6400))
   })
 
+  test('zooms around the time under the pointer in a new audio, not the time from the previous one', () => {
+    const { container, wrapper } = createDom()
+    Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, value: 100 })
+    const { duration, wavesurfer } = createWaveSurfer(container, wrapper, 10)
+    const plugin = ZoomPlugin.create()
+    plugin._init(wavesurfer as any)
+
+    // Zoom in and back out on the first track, which leaves the scroll at 0
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, deltaX: 0, clientX: 50 }))
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: 1000, deltaX: 0, clientX: 50 }))
+    expect(container.scrollLeft).toBe(0)
+
+    // The next track fits the container at 1 px per second, so 50 s is at x = 50
+    duration.set(100)
+    wavesurfer.options.minPxPerSec = 1
+    wavesurfer.emit('ready', 100)
+    container.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, deltaX: 0, clientX: 50 }))
+
+    const pxPerSec = wavesurfer.zoom.mock.calls.at(-1)![0]
+    expect(pxPerSec).toBeGreaterThan(1)
+    expect((container.scrollLeft + 50) / pxPerSec).toBeCloseTo(50)
+  })
+
   describe('wheel zoom', () => {
     test('ignores horizontal-dominant wheel gestures so the waveform can scroll sideways', () => {
       const { container, wrapper } = createDom()
