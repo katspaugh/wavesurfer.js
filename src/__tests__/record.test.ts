@@ -845,6 +845,39 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
     }
   })
 
+  it('reports the whole recording as the duration when it stops long after the last progress tick', async () => {
+    let now = 1_000
+    const nowSpy = jest.spyOn(performance, 'now').mockImplementation(() => now)
+    const plugin = RecordPlugin.create()
+    const durationAtEnd = jest.fn()
+    plugin.on('record-end', () => durationAtEnd(plugin.getDuration()))
+
+    try {
+      await plugin.startRecording()
+      now = 1_500
+      plugin.__recordInternalsForTests().tick()
+
+      // No animation frame runs from here on, as in a background tab
+      now = 31_500
+      plugin.stopRecording()
+      expect(plugin.getDuration()).toBe(30_500)
+      await flushMicrotasks()
+      expect(durationAtEnd).toHaveBeenCalledWith(30_500)
+
+      // A paused recording keeps the duration it had when it was paused
+      await plugin.startRecording()
+      now = 32_500
+      plugin.pauseRecording()
+      now = 40_000
+      plugin.stopRecording()
+      expect(plugin.getDuration()).toBe(1_000)
+    } finally {
+      plugin.destroy()
+      await flushMicrotasks()
+      nowSpy.mockRestore()
+    }
+  })
+
   it('keeps the continuous waveform cursor aligned after late draws, a mic preview, and a paused progress clock', async () => {
     let now = 1_000
     const nowSpy = jest.spyOn(performance, 'now').mockImplementation(() => now)
