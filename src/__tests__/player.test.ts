@@ -938,6 +938,39 @@ describe('setTime before metadata', () => {
     player.destroy()
   })
 
+  test('keeps a rate chosen on the media itself when it can play again after a seek', () => {
+    const media = document.createElement('audio')
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    const player = new Player({ media, playbackRate: 2 })
+    media.dispatchEvent(new Event('ratechange'))
+
+    // The user picks another speed in the native controls, then seeks
+    media.playbackRate = 1.5
+    media.dispatchEvent(new Event('ratechange'))
+    media.dispatchEvent(new Event('canplay'))
+
+    expect(media.playbackRate).toBe(1.5)
+
+    player.destroy()
+  })
+
+  test('applies the playback rate again when a new source of the media has reset it', () => {
+    const media = document.createElement('audio')
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    const player = new Player({ media, playbackRate: 2 })
+    media.dispatchEvent(new Event('ratechange'))
+
+    // The app sets another src on its own media
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 0 })
+    media.playbackRate = 1
+    media.dispatchEvent(new Event('ratechange'))
+    media.dispatchEvent(new Event('canplay'))
+
+    expect(media.playbackRate).toBe(2)
+
+    player.destroy()
+  })
+
   test('applies the playback rate at once to a media that can already play', () => {
     const media = document.createElement('audio')
     Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
