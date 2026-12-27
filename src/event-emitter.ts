@@ -63,8 +63,14 @@ class EventEmitter<EventTypes extends GeneralEventTypes> {
 
   /** Emit an event */
   protected emit<EventName extends keyof EventTypes>(eventName: EventName, ...args: EventTypes[EventName]): void {
-    if (this.listeners[eventName]) {
-      this.listeners[eventName].forEach((listener) => listener(...args))
+    const listeners = this.listeners[eventName]
+    if (listeners) {
+      // Loop over a copy: Set.forEach also visits listeners added during the loop, so a once
+      // listener that subscribes itself again would be called over and over in the same emit.
+      // Listeners removed by an earlier listener are still skipped.
+      for (const listener of [...listeners]) {
+        if (listeners.has(listener)) listener(...args)
+      }
     }
   }
 }
