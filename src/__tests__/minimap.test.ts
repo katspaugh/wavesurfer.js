@@ -6,6 +6,7 @@ jest.mock('../wavesurfer.js', () => ({
 }))
 
 import MinimapPlugin from '../plugins/minimap.js'
+import { signal } from '../reactive/store.js'
 import WaveSurfer, { type WaveSurferOptions } from '../wavesurfer.js'
 import { createEmitter } from './helpers/create-emitter.js'
 
@@ -29,6 +30,7 @@ const createMainWaveSurfer = (dragToSeek: WaveSurferOptions['dragToSeek'] = true
   const wrapperParent = document.createElement('div')
   const wrapper = document.createElement('div')
   const renderer = { renderProgress: jest.fn() }
+  const duration = signal(30)
   const channelData = new Float32Array([0, 1, -1])
   const decodedData = {
     duration: 30,
@@ -63,6 +65,7 @@ const createMainWaveSurfer = (dragToSeek: WaveSurferOptions['dragToSeek'] = true
     getDuration: jest.fn(() => 30),
     getRenderer: jest.fn(() => renderer),
     getScroll: jest.fn(() => scroll),
+    getState: jest.fn(() => ({ duration })),
     getWidth: jest.fn(() => width),
     getWrapper: jest.fn(() => wrapper),
     isPlaying: jest.fn(() => false),
@@ -234,6 +237,59 @@ describe('MinimapPlugin', () => {
       const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
       miniWaveSurfer.emit('ready')
       mainWaveSurfer.emit('redraw')
+
+      expect(miniWaveSurfer.setOptions).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('a media duration that is known after the decode event', () => {
+    const setDuration = (mainWaveSurfer: ReturnType<typeof createMainWaveSurfer>, duration: number) => {
+      mainWaveSurfer.getDuration.mockReturnValue(duration)
+      mainWaveSurfer.getState().duration.set(duration)
+    }
+
+    test('updates the duration and the position of the minimap', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      miniWaveSurfer.emit('ready')
+      miniWaveSurfer.setTime.mockClear()
+
+      setDuration(mainWaveSurfer, 60)
+
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledTimes(1)
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledWith(expect.objectContaining({ duration: 60 }))
+      expect(miniWaveSurfer.setTime.mock.calls).toEqual([[12]])
+      expect(miniWaveSurfer.setOptions.mock.invocationCallOrder[0]).toBeLessThan(
+        miniWaveSurfer.setTime.mock.invocationCallOrder[0],
+      )
+      expect(createMock).toHaveBeenCalledTimes(1)
+    })
+
+    test('waits until the minimap has loaded', async () => {
+      const { miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+
+      setDuration(mainWaveSurfer, 60)
+      expect(miniWaveSurfer.setOptions).not.toHaveBeenCalled()
+
+      miniWaveSurfer.emit('ready')
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledTimes(1)
+      expect(miniWaveSurfer.setOptions).toHaveBeenCalledWith(expect.objectContaining({ duration: 60 }))
+    })
+
+    test('does not create the minimap before the decode event', () => {
+      const mainWaveSurfer = createMainWaveSurfer()
+      MinimapPlugin.create({})._init(mainWaveSurfer as any)
+
+      setDuration(mainWaveSurfer, 60)
+
+      expect(createMock).not.toHaveBeenCalled()
+    })
+
+    test('stops following the duration when destroyed', async () => {
+      const { plugin, miniWaveSurfer, mainWaveSurfer } = await createInitializedMinimap()
+      miniWaveSurfer.emit('ready')
+      plugin.destroy()
+
+      setDuration(mainWaveSurfer, 60)
 
       expect(miniWaveSurfer.setOptions).not.toHaveBeenCalled()
     })
