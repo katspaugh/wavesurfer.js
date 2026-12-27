@@ -370,6 +370,44 @@ describe('EnvelopePlugin initialization and options', () => {
     plugin.destroy()
   })
 
+  it('keeps the order of points at the same time when one of them is dragged', () => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create()
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+
+    const svg = ws.getWrapper().querySelector('svg') as SVGSVGElement
+    mockSvgGeometry(svg, 100, 100)
+    jest.spyOn(svg, 'getBoundingClientRect').mockReturnValue({ width: 100, height: 100 } as DOMRect)
+
+    // The volume jumps from 0.2 to 1 at 5 seconds
+    const before = { time: 5, volume: 0.2 }
+    const after = { time: 5, volume: 1 }
+    plugin.addPoint(before)
+    plugin.addPoint(after)
+    const [beforeCircle, afterCircle] = Array.from(svg.querySelectorAll('ellipse'))
+    const drag = (circle: SVGEllipseElement, dx: number, dy: number) => {
+      circle.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 50, bubbles: true }))
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 50 + dx, clientY: 50 + dy }))
+      window.dispatchEvent(new MouseEvent('pointerup', { clientX: 50 + dx, clientY: 50 + dy }))
+    }
+
+    // Towards each other: only the volume changes
+    drag(beforeCircle, 10, -20)
+    drag(afterCircle, -10, 40)
+    expect([before.time, after.time]).toEqual([5, 5])
+    expect(before.volume).toBeCloseTo(0.4)
+    expect(after.volume).toBeCloseTo(0.6)
+
+    // Away from each other
+    drag(beforeCircle, -10, 0)
+    drag(afterCircle, 10, 0)
+    expect([before.time, after.time]).toEqual([4, 6])
+    const line = svg.querySelector('polyline') as SVGPolylineElement
+    expect(Array.from(line.points, ({ x }) => x)).toEqual([0, 40, 60, 100])
+    plugin.destroy()
+  })
+
   it('retains the fixed endpoints when handles are removed out of insertion order', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create()

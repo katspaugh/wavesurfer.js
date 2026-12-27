@@ -270,7 +270,7 @@ class Polyline {
     this.handles.splice(index, 0, { point: refPoint, circle })
 
     const cleanup = this.makeDraggable(circle, (dx, dy) => {
-      const newX = newPoint.x + dx
+      let newX = newPoint.x + dx
       const newY = newPoint.y + dy
 
       // Remove the point if it's dragged out of the SVG
@@ -287,6 +287,10 @@ class Polyline {
       if ((next && newX >= next.x) || (prev && newX <= prev.x)) {
         return
       }
+
+      // Points at the same time stay in order: one can only be dragged away from the other
+      const index = this.handles.findIndex((handle) => handle.circle === circle) + Math.sign(dx)
+      if (this.handles[index] && points.getItem(index + 1).x === newPoint.x) newX = newPoint.x
 
       // Update the point and the circle position
       newPoint.x = newX
