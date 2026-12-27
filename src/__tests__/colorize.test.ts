@@ -138,6 +138,17 @@ describe('ColorizePlugin', () => {
     expect(Math.min(...(third.slice(10) as number[]))).toBeGreaterThan(245)
   })
 
+  test('does not layer a second tint over a reattached canvas', async () => {
+    const wavesurfer = await createWaveSurfer([sequence(400)], colorize())
+    const canvas = wavesurfer.getWrapper().querySelector<HTMLCanvasElement>('.canvases canvas')!
+    expect(getContext(canvas).row[50]).toEqual(expect.any(Number))
+    const draw = jest.spyOn(getContext(canvas), 'drawImage')
+    canvas.parentElement!.appendChild(canvas)
+    await Promise.resolve()
+    expect(draw).not.toHaveBeenCalled()
+    wavesurfer.destroy()
+  })
+
   test('keeps the wave color for silence', async () => {
     const [colors] = getColors(await createWaveSurfer([sequence(1000, 0)], { ...colorize(), waveColor: 'gray' }))
     expect(colors[25]).toEqual(expect.any(Number))

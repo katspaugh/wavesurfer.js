@@ -7,6 +7,7 @@ import { computed, effect, signal, type ComputedSignal, type Signal } from './re
 import { Scope } from './scope.js'
 
 type ChannelData = utils.ChannelData
+type CanvasPair = { canvas: HTMLCanvasElement; progressCanvas?: HTMLCanvasElement }
 
 /** A pointer hit on the waveform, in wrapper-relative [0..1] coordinates. */
 export type RendererPointerHit = { relativeX: number; relativeY: number }
@@ -714,7 +715,9 @@ class Renderer {
       // This rectangle acts as a mask thanks to the composition method
       progressCtx.fillRect(0, 0, canvas.width, canvas.height)
       progressContainer.appendChild(progressCanvas)
+      return { canvas, progressCanvas }
     }
+    return { canvas }
   }
 
   private renderMultiCanvas(
@@ -730,17 +733,24 @@ class Renderer {
     const totalWidth = width / pixelRatio
 
     const plan = utils.computeCanvasPlan({ clientWidth, totalWidth, options })
-    let drawnIndexes: Record<number, boolean> = {}
+    let drawn = new Map<number, CanvasPair | undefined>()
 
     // Nothing to render
     if (plan.singleCanvasWidth === 0) return
 
     // Draw a single canvas
-    const draw = (index: number) => {
+    const draw = (index: number, previous?: typeof drawn) => {
       const slot = plan.slots[index]
-      if (!slot) return
-      if (drawnIndexes[index]) return
-      drawnIndexes[index] = true
+      if (!slot || drawn.has(index)) return
+      const pair = previous?.get(index)
+      if (pair) {
+        canvasContainer.appendChild(pair.canvas)
+        if (pair.progressCanvas) progressContainer.appendChild(pair.progressCanvas)
+        drawn.set(index, pair)
+        return
+      }
+      // Mark before calling user code. A custom renderer may scroll or draw differently each time.
+      drawn.set(index, undefined)
       // The waveform only reads its slices, so they can be views of the audio rather than copies of
       // it (which, drawn whole, copied the entire recording on every render). A custom renderFunction
       // may write to what it is given, so it keeps getting copies.
@@ -751,16 +761,16 @@ class Renderer {
         totalWidth,
         readOnly: !options.renderFunction,
       })
-      this.renderSingleCanvas(data, options, slot.width, height, slot.offset, canvasContainer, progressContainer)
-    }
-
-    // Clear canvases to avoid too many DOM nodes
-    const clearCanvases = () => {
-      if (utils.shouldClearCanvases(Object.keys(drawnIndexes).length)) {
-        canvasContainer.innerHTML = ''
-        progressContainer.innerHTML = ''
-        drawnIndexes = {}
-      }
+      const result = this.renderSingleCanvas(
+        data,
+        options,
+        slot.width,
+        height,
+        slot.offset,
+        canvasContainer,
+        progressContainer,
+      )
+      if (!options.renderFunction) drawn.set(index, result)
     }
 
     // Render all canvases if the waveform doesn't scroll
@@ -788,7 +798,15 @@ class Renderer {
         // Re-read both scroll position and viewport width from the DOM per
         // pass -- the viewport can resize between scrolls.
         const { scrollLeft, clientWidth: viewportWidth } = this.scrollContainer
-        clearCanvases()
+        // Reuse the overlap on cleanup. Reattaching in range order keeps exportImage() in the
+        // same order even after a backward scroll. The old map lives only for this pass.
+        let previous: typeof drawn | undefined
+        if (utils.shouldClearCanvases(drawn.size)) {
+          previous = drawn
+          drawn = new Map()
+          canvasContainer.innerHTML = ''
+          progressContainer.innerHTML = ''
+        }
         utils
           .getLazyRenderRange({
             scrollLeft,
@@ -796,7 +814,7 @@ class Renderer {
             singleCanvasWidth: plan.singleCanvasWidth,
             numCanvases: plan.numCanvases,
           })
-          .forEach((index) => draw(index))
+          .forEach((index) => draw(index, previous))
       }, [this.visibleRange])
 
       this.scrollRenderScope.add(unsubscribe)

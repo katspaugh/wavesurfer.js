@@ -134,9 +134,13 @@ const ColorizePlugin = definePlugin<ColorizePluginOptions, ColorizePluginEvents,
       }, [ctx.state.audioBuffer]),
     )
 
+    // Scroll cleanup may reattach a painted canvas. Applying a translucent tint twice changes its color.
+    const colored = new WeakSet<HTMLCanvasElement>()
     const colorize = (canvas: HTMLCanvasElement) => {
+      if (colored.has(canvas)) return
       const context = canvas.getContext('2d')
       if (!audio || !context || !canvas.width) return
+      colored.add(canvas)
       const getPitch = analyzers.get(audio) ?? createAnalyzer(audio)
       analyzers.set(audio, getPitch)
 
