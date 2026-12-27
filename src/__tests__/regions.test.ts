@@ -1,4 +1,5 @@
 import RegionsPlugin from '../plugins/regions.js'
+import { signal } from '../reactive/store.js'
 import { createEmitter } from './helpers/create-emitter.js'
 import { installMatchMediaStub } from './helpers/match-media.js'
 
@@ -6,12 +7,14 @@ const createWaveSurfer = (duration = 10, width = 100, scroll = 0) => {
   const emitter = createEmitter()
   const wrapper = document.createElement('div')
   document.body.appendChild(wrapper)
+  const state = { duration: signal(duration) }
 
   return {
     ...emitter,
     getDecodedData: jest.fn(() => (duration ? { numberOfChannels: 1 } : null)),
     getDuration: jest.fn(() => duration),
     getScroll: jest.fn(() => scroll),
+    getState: jest.fn(() => state),
     getWidth: jest.fn(() => width),
     getWrapper: jest.fn(() => wrapper),
   }
@@ -208,6 +211,23 @@ describe('RegionsPlugin', () => {
     expect(region.element?.style.right).toBe('80%')
     expect(onUpdate).not.toHaveBeenCalled()
 
+    region.setOptions({ start: 15, end: 18 })
+    expect([region.start, region.end]).toEqual([15, 18])
+  })
+
+  test('moves the regions when the duration of the media is known after the ready event', () => {
+    const wavesurfer = createWaveSurfer(10)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const region = plugin.addRegion({ start: 2, end: 4 })
+    wavesurfer.emit('ready', 10)
+
+    wavesurfer.getDuration.mockReturnValue(20)
+    wavesurfer.getState().duration.set(20)
+
+    expect(region.element?.style.left).toBe('10%')
+    expect(region.element?.style.right).toBe('80%')
+    expect([region.start, region.end]).toEqual([2, 4])
     region.setOptions({ start: 15, end: 18 })
     expect([region.start, region.end]).toEqual([15, 18])
   })

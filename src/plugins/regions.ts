@@ -1174,6 +1174,12 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
     // New audio changes where every region is: registered after the handler above that
     // moves the regions to the new duration, so this one sees their new positions
     ctx.scope.add(ctx.wavesurfer.on('ready', syncAfterResize))
+    const updateDuration = () => {
+      const duration = ctx.wavesurfer.getDuration()
+      if (!duration) return
+      regions.forEach((region) => region._setTotalDuration(duration))
+      syncAfterResize()
+    }
     // setOptions({ duration }) redraws the waveform without a 'ready' event. Other redraws
     // (zoom, resize, other options) keep the duration, and the regions are left alone
     let lastDuration = ctx.wavesurfer.getDuration()
@@ -1182,10 +1188,12 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
         const duration = ctx.wavesurfer.getDuration()
         if (!duration || duration === lastDuration) return
         lastDuration = duration
-        regions.forEach((region) => region._setTotalDuration(duration))
-        syncAfterResize()
+        updateDuration()
       }),
     )
+    // With given peaks, 'ready' comes before the media has loaded its metadata, and nothing redraws the
+    // waveform when its duration is known. `lastDuration` stays: a redraw can still change the width
+    ctx.scope.add(ctx.state.duration.subscribe(updateDuration))
 
     // `regionScope` is the same child scope SingleRegion itself owns (created
     // in addRegion/enableDragSelection and passed into its constructor). Once
