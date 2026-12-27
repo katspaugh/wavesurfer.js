@@ -302,7 +302,14 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
 
       // Multiply rather than add up the interval: a sum drifts (ten steps of 0.1 make 0.9999999999999999),
       // which adds a notch at the very end of the track and moves the others.
-      for (let notches = 0, i = 0; i < duration; notches++, i = notches * timeInterval) {
+      // The notch for time i sits at i + timeOffset. A negative offset moves the first notches left of
+      // the track, where they are never shown, and needs as many after the duration to reach its end.
+      // Start one notch early, in case the division rounds up past a notch at the very start of the track.
+      const startTime = Math.max(-opts.timeOffset, 0)
+      const endTime = duration + startTime
+      const firstNotch = Math.max(Math.ceil(startTime / timeInterval) - 1, 0)
+      for (let notches = firstNotch, i = notches * timeInterval; i < endTime; notches++, i = notches * timeInterval) {
+        if (i < startTime) continue
         const notch = notchEl.cloneNode() as HTMLElement
         const isPrimary =
           isOnInterval(i, primaryLabelInterval) || (primaryLabelSpacing && notches % primaryLabelSpacing === 0)
