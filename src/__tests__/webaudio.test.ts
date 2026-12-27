@@ -490,6 +490,61 @@ describe('WebAudioPlayer', () => {
       expect(player.currentTime).toBe(9.995)
     })
 
+    test('a seek after a pause at the stopAt position is not undone by the late ended event', () => {
+      const { audioContext, dispatchEnded } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+
+      audioContext.currentTime = 100
+      player.play()
+      player.stopAt(5)
+
+      // The node has stopped on schedule, but its 'ended' event is still queued
+      audioContext.currentTime = 105.01
+      player.pause()
+      player.currentTime = 0
+      dispatchEnded()
+
+      expect(player.currentTime).toBe(0)
+    })
+
+    test('a seek in an ended listener is kept when stopAt is at the end of the track', () => {
+      const { audioContext, dispatchEnded } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+      player.on('ended', () => (player.currentTime = 0))
+
+      audioContext.currentTime = 100
+      player.play()
+      player.stopAt(10)
+      audioContext.currentTime = 110.03
+      dispatchEnded()
+
+      expect(player.currentTime).toBe(0)
+    })
+
+    test('a seek in a pause listener is kept when playback reaches the stopAt position', () => {
+      const { audioContext, dispatchEnded } = createMockAudioContext()
+      const player = new WebAudioPlayer(audioContext)
+      ;(player as any).buffer = createMockBuffer(10)
+      const positions: number[] = []
+      player.on('pause', () => {
+        positions.push(player.currentTime)
+        player.currentTime = 2
+        player.play()
+      })
+
+      audioContext.currentTime = 100
+      player.play()
+      player.stopAt(5)
+      audioContext.currentTime = 105.03
+      dispatchEnded()
+
+      expect(player.currentTime).toBe(2)
+      expect(player.paused).toBe(false)
+      expect(positions).toEqual([5])
+    })
+
     test('does not emit ended when currentTime is beyond tolerance threshold from duration', () => {
       const { audioContext, triggerOnended } = createMockAudioContext()
       const player = new WebAudioPlayer(audioContext)
