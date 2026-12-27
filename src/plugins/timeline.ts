@@ -7,6 +7,7 @@ import { definePlugin } from '../define-plugin.js'
 import { resolveContainer } from '../plugin-utils.js'
 import createElement from '../dom.js'
 import { effect } from '../reactive/store.js'
+import { withDefaults } from '../with-defaults.js'
 
 export type TimelinePluginOptions = {
   /** The height of the timeline in pixels, defaults to 20 */
@@ -146,7 +147,7 @@ type Notch = { start: number; element: HTMLElement; width: number }
 const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents, object>(
   'TimelinePlugin',
   (ctx, options) => {
-    const opts: TimelinePluginOptions & typeof defaultOptions = Object.assign({}, defaultOptions, options)
+    const opts: TimelinePluginOptions & typeof defaultOptions = withDefaults(defaultOptions, options)
 
     if (opts.timeInterval != null && (!Number.isFinite(opts.timeInterval) || opts.timeInterval <= 0)) {
       throw new RangeError('Timeline timeInterval must be finite and greater than zero')

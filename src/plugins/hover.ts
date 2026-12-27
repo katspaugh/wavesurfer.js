@@ -8,6 +8,7 @@ import createElement from '../dom.js'
 import { cleanup, fromEvent } from '../reactive/event-streams.js'
 import { effect } from '../reactive/store.js'
 import { resolveCursorColor } from '../renderer-utils.js'
+import { withDefaults } from '../with-defaults.js'
 
 export type HoverPluginOptions = {
   /** The hover cursor color (playback cursor and progress mask colors used as falllback in this order)
@@ -59,7 +60,7 @@ function addUnits(value: string | number): string {
 }
 
 const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>('HoverPlugin', (ctx, options) => {
-  const opts: HoverPluginOptions & typeof defaultOptions = Object.assign({}, defaultOptions, options)
+  const opts = withDefaults(defaultOptions, options)
 
   // The documented string form of lineWidth ('2', '2px') is fine for CSS but
   // NaN in the positioning math below — normalize to a pixel number once.

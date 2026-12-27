@@ -8,6 +8,7 @@ import createElement from '../dom.js'
 import { createDragStream } from '../reactive/drag-stream.js'
 import { effect } from '../reactive/store.js'
 import { Scope } from '../scope.js'
+import { withDefaults } from '../with-defaults.js'
 
 export type EnvelopePoint = {
   id?: string
@@ -368,15 +369,7 @@ type Api = {
 const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents, Api>(
   'EnvelopePlugin',
   (ctx, options) => {
-    const opts: Options = Object.assign({}, defaultOptions, options)
-    // `??`, not `||`: falsy option values are legitimate here (e.g.
-    // `dragPointSize: 0` to hide the drag points) and must not silently fall
-    // back to the defaults. These re-assignments only guard explicitly-passed
-    // `undefined` values, which Object.assign copies over the defaults.
-    opts.lineColor = opts.lineColor ?? defaultOptions.lineColor
-    opts.dragPointFill = opts.dragPointFill ?? defaultOptions.dragPointFill
-    opts.dragPointStroke = opts.dragPointStroke ?? defaultOptions.dragPointStroke
-    opts.dragPointSize = opts.dragPointSize ?? defaultOptions.dragPointSize
+    const opts: Options = withDefaults(defaultOptions, options)
 
     const points = (options?.points ?? []).slice().sort((a, b) => a.time - b.time)
     let polyline: Polyline | null = null

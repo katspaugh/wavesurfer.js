@@ -8,6 +8,7 @@ import createElement from '../dom.js'
 import FFT from '../fft.js'
 import { effect } from '../reactive/store.js'
 import { getPixelRatio, resolveBarDimensions, resolveColorValue } from '../renderer-utils.js'
+import { withDefaults } from '../with-defaults.js'
 
 export type ColorizePluginOptions = {
   /** The colors from low to high frequencies, a rainbow from red to violet by default */
@@ -109,7 +110,7 @@ const getCssPixels = ({ style }: HTMLElement, property: string) => parseFloat(st
 const ColorizePlugin = definePlugin<ColorizePluginOptions, ColorizePluginEvents, object>(
   'ColorizePlugin',
   (ctx, options) => {
-    const { colors, frequencyMin, frequencyMax } = Object.assign({}, defaultOptions, options)
+    const { colors, frequencyMin, frequencyMax } = withDefaults(defaultOptions, options)
     const lowestPitch = Math.log2(Math.max(1, frequencyMin))
     const highestPitch = Math.log2(frequencyMax)
     const colorScale = createColorScale(colors)

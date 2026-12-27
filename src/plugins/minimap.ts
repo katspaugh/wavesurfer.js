@@ -7,6 +7,7 @@ import { definePlugin } from '../define-plugin.js'
 import { bridgeEvents } from '../plugin-utils.js'
 import WaveSurfer, { type WaveSurferOptions } from '../wavesurfer.js'
 import createElement, { isHTMLElement } from '../dom.js'
+import { withDefaults } from '../with-defaults.js'
 
 export type MinimapPluginOptions = {
   overlayColor?: string
@@ -77,7 +78,7 @@ const seeksOnDragEnd = (dragToSeek: WaveSurferOptions['dragToSeek']) =>
 const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, object>(
   'MinimapPlugin',
   (ctx, options) => {
-    const opts: MinimapPluginOptions & typeof defaultOptions = Object.assign({}, defaultOptions, options)
+    const opts: MinimapPluginOptions & typeof defaultOptions = withDefaults(defaultOptions, options)
 
     const minimapWrapper = createElement('div', {
       part: 'minimap',
