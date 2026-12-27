@@ -2,7 +2,7 @@ import EnvelopePlugin from '../plugins/envelope.js'
 import { signal } from '../reactive/store.js'
 import { createEmitter } from './helpers/create-emitter.js'
 import { installMatchMediaStub } from './helpers/match-media.js'
-import { mockSvgGeometry } from './helpers/svg-geometry.js'
+import { FakeSvgPointList, mockSvgGeometry } from './helpers/svg-geometry.js'
 
 // Only the slice of WaveSurfer that EnvelopePlugin's volume path reads. The polyline is never
 // built here (that needs 'decode' plus the SVG geometry jsdom lacks — see envelope-leaks.test.ts);
@@ -146,6 +146,7 @@ describe('EnvelopePlugin initialization and options', () => {
 
   afterEach(() => {
     document.body.innerHTML = ''
+    jest.restoreAllMocks()
   })
 
   // A plugin registered AFTER the audio has already been decoded never gets a
@@ -253,6 +254,58 @@ describe('EnvelopePlugin initialization and options', () => {
     window.dispatchEvent(new MouseEvent('pointerup', { clientX: 406, clientY: 50 }))
     // The handle radius is 1.25 viewBox units, so 1.5 units beyond the edge removes it.
     expect(plugin.getPoints()).toHaveLength(0)
+    plugin.destroy()
+  })
+
+  it('draws the points of a hidden container when it is shown', () => {
+    // The polyline is drawn twice here, so every new SVG element needs the geometry that jsdom lacks
+    const createElementNS = document.createElementNS.bind(document) as (ns: string, tag: string) => Element
+    jest.spyOn(document, 'createElementNS').mockImplementation(((ns: string, tag: string) => {
+      const element = createElementNS(ns, tag)
+      if (tag === 'svg') {
+        const baseVal = () => {
+          const [, , width, height] = (element.getAttribute('viewBox') as string).split(' ').map(Number)
+          return { baseVal: { width, height } }
+        }
+        Object.defineProperty(element, 'viewBox', { get: baseVal })
+        Object.defineProperty(element, 'createSVGPoint', { value: () => ({ x: 0, y: 0 }) })
+      } else if (tag === 'polyline') {
+        Object.defineProperty(element, 'points', { value: new FakeSvgPointList([{ x: 0, y: 0 }]) })
+      }
+      return element
+    }) as typeof document.createElementNS)
+
+    const ws = createWaveSurfer(10)
+    const wrapper = ws.getWrapper()
+    const plugin = EnvelopePlugin.create({
+      points: [
+        { time: 2, volume: 0.5 },
+        { time: 8, volume: 1 },
+      ],
+    })
+    plugin._init(ws as any)
+
+    // Nothing has a size in jsdom, like in a container with display: none
+    ws.emit('decode', 10)
+    const hiddenSvg = wrapper.querySelector('svg')
+    ws.emit('redraw')
+    expect(wrapper.querySelector('svg')).toBe(hiddenSvg)
+
+    Object.defineProperty(wrapper, 'clientWidth', { value: 500 })
+    Object.defineProperty(wrapper, 'clientHeight', { value: 100 })
+    ws.emit('redraw')
+    const svg = wrapper.querySelector('svg') as SVGSVGElement
+    const handles = Array.from(svg.querySelectorAll('ellipse'))
+    expect(wrapper.querySelectorAll('svg')).toHaveLength(1)
+    expect(svg.getAttribute('viewBox')).toBe('0 0 500 100')
+    expect(handles.map((handle) => [handle.getAttribute('cx'), handle.getAttribute('cy')])).toEqual([
+      ['100', '50'],
+      ['400', '0'],
+    ])
+
+    // Other redraws, e.g. a zoom, keep it
+    ws.emit('redraw')
+    expect(wrapper.querySelector('svg')).toBe(svg)
     plugin.destroy()
   })
 
