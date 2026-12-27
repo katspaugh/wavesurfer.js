@@ -268,7 +268,8 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
         url: undefined,
         media: undefined,
         peaks: getPeaks(data),
-        duration: data.duration,
+        // As in updateMinimapData()
+        duration: ctx.wavesurfer.getDuration(),
       })
 
       syncMinimapPosition(ctx.wavesurfer.getCurrentTime())

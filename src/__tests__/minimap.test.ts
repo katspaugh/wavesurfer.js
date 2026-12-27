@@ -382,6 +382,17 @@ describe('MinimapPlugin', () => {
       expect(createMock).not.toHaveBeenCalled()
     })
 
+    test('creates the nested wavesurfer with the duration of the media rather than the one of the data', async () => {
+      createMock.mockReturnValue(createMiniWaveSurfer())
+      const mainWaveSurfer = createMainWaveSurfer()
+      mainWaveSurfer.getDuration.mockReturnValue(60)
+
+      MinimapPlugin.create({})._init(mainWaveSurfer as any)
+      await Promise.resolve()
+
+      expect(createMock).toHaveBeenLastCalledWith(expect.objectContaining({ duration: 60 }))
+    })
+
     test('passes one peaks array per decoded channel', async () => {
       const mainWaveSurfer = createMainWaveSurfer()
       const left = new Float32Array([0.1])
