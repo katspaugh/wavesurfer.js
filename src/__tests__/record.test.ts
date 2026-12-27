@@ -250,6 +250,26 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
     expect(URL.createObjectURL).not.toHaveBeenCalled()
   })
 
+  it.each<[string, ('stopRecording' | 'stopMic')[]]>([
+    ['stopRecording()', ['stopRecording']],
+    ['stopMic()', ['stopMic']],
+    ['stopRecording() and stopMic()', ['stopRecording', 'stopMic']],
+  ])('delivers the final record-end blob when destroy() comes right after %s', async (_calls, methods) => {
+    const plugin = RecordPlugin.create()
+    const onEnd = jest.fn()
+    plugin.on('record-end', onEnd)
+
+    await plugin.startRecording()
+    const recorder = plugin.__recordInternalsForTests().mediaRecorder as unknown as MockMediaRecorder
+    methods.forEach((method) => plugin[method]())
+    plugin.destroy()
+    if (recorder.state !== 'inactive') recorder.stop() // what the browser does once every track has ended
+    await flushMicrotasks()
+
+    expect(onEnd).toHaveBeenCalledTimes(1)
+    expect(onEnd).toHaveBeenCalledWith(expect.any(Blob))
+  })
+
   it('creates no recorded-audio blob URL when a record-end listener destroys the plugin', async () => {
     const plugin = RecordPlugin.create()
     const onEnd = jest.fn(() => plugin.destroy())
@@ -1348,6 +1368,26 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
           }
         },
       )
+
+      it('continuous: keeps the recording when a timeupdate listener destroys the plugin at its end', async () => {
+        const { wavesurfer, plugin, at, frame, restore } = setUpMicrophone(continuous)
+        try {
+          const onEnd = jest.fn()
+          plugin.on('record-end', onEnd)
+          await plugin.startRecording()
+          frame(11)
+          await flushMicrotasks()
+          const timeUpdate = jest.fn(() => plugin.destroy())
+          wavesurfer.on('timeupdate', timeUpdate)
+          at(25)
+          plugin.stopRecording()
+          expect(timeUpdate).toHaveBeenCalledTimes(1)
+          await flushMicrotasks()
+          expect(onEnd).toHaveBeenCalledTimes(1)
+        } finally {
+          restore()
+        }
+      })
 
       it.each(modes)('%s: does not draw over a paused recording when it ends', async (_mode, pluginOptions) => {
         const { wavesurfer, plugin, frame, restore } = setUpMicrophone(pluginOptions)
