@@ -656,6 +656,7 @@ function setupRecord(
       previousRecorder.ondataavailable = null
       previousRecorder.onpause = null
       previousRecorder.onstop = null
+      unfinishedRecorder = null
       previousRecorder.stop()
       frameScheduler.stop()
       overrideHostOptionsAgain()

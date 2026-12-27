@@ -551,6 +551,41 @@ describe('GC leak regression harness (WeakRef + --expose-gc)', () => {
         restoreMocks()
       }
     })
+
+    // The plugin is kept here, to see that it holds no listeners when there is no recording left to deliver
+    it.each(['a recording', 'a failed restart'])(
+      'releases the record-end listeners on destroy after %s, even while the plugin instance itself is still referenced',
+      async (before) => {
+        const restoreMocks = installMocks()
+        try {
+          const plugin = RecordPlugin.create({ renderRecordedAudio: false })
+          let listener: (() => void) | null = () => undefined
+          plugin.on('record-end', listener)
+          await plugin.startRecording()
+          if (before === 'a recording') {
+            plugin.stopRecording()
+            await new Promise((resolve) => plugin.once('record-end', resolve))
+          } else {
+            global.MediaRecorder.prototype.start = () => {
+              throw new Error('The tracks have ended')
+            }
+            await expect(plugin.startRecording()).rejects.toThrow('The tracks have ended')
+          }
+
+          const ok = await collected(() => {
+            const target = listener as object
+            plugin.destroy()
+            listener = null
+            return target
+          })
+
+          expectCollected(ok, 'the record-end listener (check the snapshot that destroy() takes)')
+          expect(plugin.isActive()).toBe(false)
+        } finally {
+          restoreMocks()
+        }
+      },
+    )
   })
 })
 
