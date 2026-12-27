@@ -1132,6 +1132,37 @@ describe('Auto-scroll while dragging, resizing, or creating a region', () => {
     endDrag(70)
   })
 
+  test.each([
+    ['left', { resizeStart: false }],
+    ['right', { resizeEnd: false }],
+  ])('dragging the %s handle does not emit an update with %j', (handle, options) => {
+    const { plugin } = setup()
+    const region = plugin.addRegion({ start: 0.3, end: 0.8, ...options })
+    jest.runOnlyPendingTimers()
+    const onUpdated = jest.fn()
+    plugin.on('region-updated', onUpdated)
+
+    startDrag(region.element!.querySelector<HTMLElement>(`[part*="region-handle-${handle}"]`)!, 50, 45)
+    endDrag(45)
+
+    expect([region.start, region.end]).toEqual([0.3, 0.8])
+    expect(onUpdated).not.toHaveBeenCalled()
+  })
+
+  test('reports the end of a resize when resizing is turned off during the drag', () => {
+    const { plugin } = setup()
+    const region = plugin.addRegion({ start: 0.3, end: 0.8 })
+    jest.runOnlyPendingTimers()
+    const onUpdated = jest.fn()
+    plugin.on('region-updated', onUpdated)
+
+    startDrag(region.element!.querySelector<HTMLElement>('[part*="region-handle-right"]')!, 50, 45)
+    region.setOptions({ resizeEnd: false })
+    endDrag(45)
+
+    expect(onUpdated).toHaveBeenCalledTimes(1)
+  })
+
   test('resizing scrolls only toward the dragged handle', () => {
     const { plugin, scrollContainer, regionsContainer } = setup()
     const region = plugin.addRegion({ start: 0.3, end: 0.8 })
