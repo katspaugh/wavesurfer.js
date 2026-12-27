@@ -112,6 +112,20 @@ describe('TimelinePlugin', () => {
     expect(Math.max(...offsets)).toBeLessThan(duration * pxPerSec)
   })
 
+  test('uses the defaults for options that are undefined', () => {
+    const { wavesurfer } = createInitializedTimeline({
+      duration: 3,
+      height: undefined,
+      timeOffset: undefined,
+      formatTimeCallback: undefined,
+    })
+
+    const notches = wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part^="timeline-notch"]')
+    expect(Array.from(notches, (notch) => notch.style.left)).toHaveLength(3)
+    expect(notches[0].textContent).toBe('0')
+    expect(wavesurfer.getWrapper().querySelector<HTMLElement>('[part="timeline"]')?.style.height).toBe('20px')
+  })
+
   test('default labels switch to minutes at exactly one minute', () => {
     const wavesurfer = createWaveSurfer(130, 1300)
     const plugin = TimelinePlugin.create({ duration: 130 })

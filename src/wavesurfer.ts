@@ -11,6 +11,7 @@ import { effect } from './reactive/store.js'
 import { Scope } from './scope.js'
 import WebAudioPlayer from './webaudio.js'
 import { createWaveSurferState, type WaveSurferState, type WaveSurferActions } from './state/wavesurfer-state.js'
+import { withDefaults } from './with-defaults.js'
 
 export type WaveSurferOptions = {
   /** Required: an HTML element or selector where the waveform will be rendered */
@@ -249,7 +250,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     // being a WebAudioPlayer -- a user may pass their own via options.media.
     this.webAudioPlayer = internalWebAudioPlayer ?? (options.media instanceof WebAudioPlayer ? options.media : null)
 
-    this.options = Object.assign({}, defaultOptions, options)
+    this.options = withDefaults(defaultOptions, options)
 
     // Initialize reactive state
     // Pass Player signals to compose them into WaveSurferState

@@ -25,6 +25,7 @@ import { type BasePluginEvents } from '../base-plugin.js'
 import { definePlugin } from '../define-plugin.js'
 import { effect } from '../reactive/store.js'
 import { cleanup, fromEvent } from '../reactive/event-streams.js'
+import { withDefaults } from '../with-defaults.js'
 
 export type ZoomPluginOptions = {
   /**
@@ -78,7 +79,7 @@ function getTouchCenterX(e: TouchEvent): number {
 }
 
 const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('ZoomPlugin', (ctx, options) => {
-  const opts: ZoomPluginOptions & typeof defaultOptions = Object.assign({}, defaultOptions, options)
+  const opts: ZoomPluginOptions & typeof defaultOptions = withDefaults(defaultOptions, options)
 
   const container = ctx.wavesurfer.getWrapper().parentElement as HTMLElement
 

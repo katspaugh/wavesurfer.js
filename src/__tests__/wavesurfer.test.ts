@@ -89,6 +89,11 @@ describe('WaveSurfer public methods', () => {
     expect(ws).toBeInstanceOf(WaveSurfer)
   })
 
+  test('create uses the defaults for options that are undefined', () => {
+    const { options } = createWs({ interact: undefined, autoScroll: undefined, minPxPerSec: undefined, cursorWidth: 0 })
+    expect(options).toMatchObject({ interact: true, autoScroll: true, minPxPerSec: 0, cursorWidth: 0 })
+  })
+
   test('setOptions merges options and updates renderer', () => {
     const ws = createWs()
     ws.setOptions({ height: 200, audioRate: 2, mediaControls: true })
