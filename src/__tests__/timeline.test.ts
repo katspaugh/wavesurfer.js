@@ -174,6 +174,47 @@ describe('TimelinePlugin', () => {
     expect(labelsOf(wavesurfer, 'primary')).toEqual(['0', '0.999', '1.998', '2.997'])
   })
 
+  test.each([-2, -30, -86400])('a timeOffset of %p shifts the labels up to the end of the track', (timeOffset) => {
+    // 10 s at 10 px/s with a notch and a label every second: they run from -timeOffset at 0 px to 90 px
+    const formatTimeCallback = jest.fn((seconds: number) => String(seconds))
+    const wavesurfer = createWaveSurfer(10, 100)
+    const plugin = TimelinePlugin.create({
+      duration: 10,
+      timeInterval: 1,
+      primaryLabelInterval: 1,
+      timeOffset,
+      formatTimeCallback,
+    })
+
+    plugin._init(wavesurfer as any)
+
+    const labels = Array.from({ length: 10 }, (_, k) => String(k - timeOffset))
+    const offsets = Array.from(
+      wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part~="timeline-notch"]'),
+      (notch) => parseFloat(notch.style.left),
+    )
+    expect(labelsOf(wavesurfer, 'primary')).toEqual(labels)
+    expect(offsets).toEqual([0, 10, 20, 30, 40, 50, 60, 70, 80, 90])
+    // The labels that would sit left of the waveform are not built at all
+    expect(formatTimeCallback.mock.calls.map(([seconds]) => String(seconds))).toEqual(labels)
+  })
+
+  test('keeps the notch at the start of the track when the offset divided by the interval rounds up', () => {
+    // 3 * 0.1 is 0.30000000000000004, and that divided by 0.1 is 3.0000000000000004, not 3
+    const timeOffset = -3 * 0.1
+    const wavesurfer = createWaveSurfer(1, 100)
+    const plugin = TimelinePlugin.create({ duration: 1, timeInterval: 0.1, timeOffset })
+
+    plugin._init(wavesurfer as any)
+
+    const offsets = Array.from(
+      wavesurfer.getWrapper().querySelectorAll<HTMLElement>('[part~="timeline-notch"]'),
+      (notch) => parseFloat(notch.style.left),
+    )
+    expect(offsets).toHaveLength(10)
+    expect(offsets[0]).toBe(0)
+  })
+
   test('preserves high precision offsets for notch positions', () => {
     const wavesurfer = createWaveSurfer(1, 100)
     const plugin = TimelinePlugin.create({
@@ -255,8 +296,9 @@ describe('TimelinePlugin', () => {
     expect(offsets()).toEqual([15, 25, 35])
     expect(shared?.isConnected).toBe(true)
     scroll(975)
-    expect(offsets()).toEqual([975, 985])
-    scroll(990)
+    expect(offsets()).toEqual([975, 985, 995])
+    // Past the last notch, the one labelled 100 at 99.5 s
+    scroll(996)
     expect(offsets()).toEqual([])
     scroll(5)
     expect(offsets()).toEqual([5, 15, 25])
