@@ -192,6 +192,30 @@ describe('SpectrogramPlugin getOptions', () => {
   })
 })
 
+describe('SpectrogramPlugin loadFrequenciesData', () => {
+  const originalFetch = globalThis.fetch
+  afterEach(() => {
+    globalThis.fetch = originalFetch
+  })
+
+  it('draws the loaded data instead of the previous one at the same width', async () => {
+    const h = createPlugin({ colorMap: 'gray' })
+    await firstDraw(makeFrequencies(0))
+    const firstPixel = () => {
+      const calls = createImageBitmapMock.mock.calls as any[][]
+      return Array.from(calls[calls.length - 1][0].data.slice(0, 4))
+    }
+    const before = firstPixel()
+
+    const data = makeFrequencies(255).map((channel) => channel.map((column) => Array.from(column)))
+    globalThis.fetch = jest.fn().mockResolvedValue({ ok: true, json: async () => data })
+    await h.plugin.loadFrequenciesData('https://example.com/frequencies.json')
+
+    expect(createImageBitmapMock).toHaveBeenCalledTimes(2)
+    expect(firstPixel()).not.toEqual(before)
+  })
+})
+
 describe('SpectrogramPlugin setOptions in full rendering mode', () => {
   it('redraws a height change from the retained data on the next frame, without a new analysis', async () => {
     const h = createPlugin()
