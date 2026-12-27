@@ -15,6 +15,8 @@ type EventMap<EventTypes extends GeneralEventTypes> = {
 /** A simple event emitter that can be used to listen to and emit events. */
 class EventEmitter<EventTypes extends GeneralEventTypes> {
   private listeners = {} as EventMap<EventTypes>
+  /** The original listener of each `once` wrapper, for un() to find the wrapper by */
+  private onceListeners = new WeakMap<object, unknown>()
 
   /** Subscribe to an event. Returns an unsubscribe function. */
   public on<EventName extends keyof EventTypes>(
@@ -32,6 +34,7 @@ class EventEmitter<EventTypes extends GeneralEventTypes> {
         this.un(event, onceWrapper)
         listener(...args)
       }
+      this.onceListeners.set(onceWrapper, listener)
       this.listeners[event].add(onceWrapper)
       return () => this.un(event, onceWrapper)
     }
@@ -45,7 +48,11 @@ class EventEmitter<EventTypes extends GeneralEventTypes> {
     event: EventName,
     listener: EventListener<EventTypes, EventName>,
   ): void {
-    this.listeners[event]?.delete(listener)
+    this.listeners[event]?.forEach((added) => {
+      if (added === listener || this.onceListeners.get(added) === listener) {
+        this.listeners[event].delete(added)
+      }
+    })
   }
 
   /** Subscribe to an event only once */

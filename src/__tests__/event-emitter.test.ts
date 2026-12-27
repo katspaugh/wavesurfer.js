@@ -24,6 +24,18 @@ describe('EventEmitter', () => {
     expect(handler).toHaveBeenCalledTimes(1)
   })
 
+  test('un removes a listener added with once', () => {
+    const emitter = new EventEmitter<Events>()
+    const handler = jest.fn()
+    const other = jest.fn()
+    emitter.once('bar', handler)
+    emitter.once('bar', other)
+    emitter.un('bar', handler)
+    ;(emitter as any).emit('bar')
+    expect(handler).not.toHaveBeenCalled()
+    expect(other).toHaveBeenCalledTimes(1)
+  })
+
   test('unAll', () => {
     const emitter = new EventEmitter<Events>()
     const handler = jest.fn()
