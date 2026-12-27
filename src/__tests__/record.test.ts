@@ -948,8 +948,8 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
     const setUp = (
       pluginOptions: Parameters<typeof RecordPlugin.create>[0],
       wavesurferOptions?: Partial<WaveSurferOptions>,
-      // Fills the analyser window with the sound up to `time`, in ms since the start
-      listen?: (samples: Float32Array, time: number) => void,
+      // Fills the analyser window with the sound up to now
+      listen?: (samples: Float32Array) => void,
     ) => {
       const start = 1_000
       let now = start
@@ -959,7 +959,7 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         fftSize: 32,
         frequencyBinCount: 16,
         getFloatTimeDomainData: jest.fn((samples: Float32Array) => {
-          if (listen) return listen(samples, now - start)
+          if (listen) return listen(samples)
           samples.fill(0)
           // A transient in the last millisecond of the analyser window.
           samples[samples.length - 8] = level
@@ -985,9 +985,13 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         now += 11
         drawWaveform()
       }
+      // Goes to `time`, in ms since the start
+      const at = (time: number) => {
+        now = start + time
+      }
       // One preview frame at `time`
       const frame = (time: number) => {
-        now = start + time
+        at(time)
         drawWaveform()
       }
       const restore = () => {
@@ -996,7 +1000,7 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         analyserSpy.mockRestore()
         nowSpy.mockRestore()
       }
-      return { wavesurfer, plugin, events, tick, frame, restore }
+      return { wavesurfer, plugin, events, tick, at, frame, restore }
     }
 
     it('scrolling: emits load/decode/ready once per mic session while every tick updates the waveform', async () => {
@@ -1045,78 +1049,93 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
     })
 
     describe('peaks of the live preview', () => {
+      const scrolling = { scrollingWaveform: true, scrollingWaveformWindow: 1 }
+      const continuous = { continuousWaveform: true, continuousWaveformDuration: 1 }
+      const modes = [
+        ['scrolling', scrolling],
+        ['continuous', continuous],
+      ] as const
+
       // A silent microphone in which play() makes sounds of one millisecond
       const setUpMicrophone = (pluginOptions: Parameters<typeof RecordPlugin.create>[0]) => {
         const samplesPerMs = 48
         const sound = new Float32Array(1000 * samplesPerMs)
-        // How far the analyser is behind the audio clock
-        const analyser = { delay: 0 }
-        const { wavesurfer, plugin, frame, restore } = setUp(pluginOptions, undefined, (samples, time) => {
-          const end = time * samplesPerMs - analyser.delay
+        // In milliseconds: sound comes in blocks, and reading the samples can take a while
+        const audio = { blockSize: 1, readingTime: 0 }
+        const audioTime = () => Math.floor((performance.now() - start) / audio.blockSize) * audio.blockSize
+        const { wavesurfer, plugin, at, frame, restore } = setUp(pluginOptions, undefined, (samples) => {
+          at(performance.now() - start + audio.readingTime / 2)
+          const end = audioTime() * samplesPerMs
           for (let i = 0; i < samples.length; i++) samples[i] = sound[end - samples.length + i] ?? 0
+          at(performance.now() - start + audio.readingTime / 2)
         })
+        const start = performance.now()
+        const clockSpy = jest
+          .spyOn(MockAudioContext.prototype, 'currentTime', 'get')
+          .mockImplementation(() => audioTime() / 1000)
         const play = (level: number, time: number) => sound.fill(level, time * samplesPerMs, (time + 1) * samplesPerMs)
-        const shownPeaks = () => Array.from(wavesurfer.getDecodedData()!.getChannelData(0)).filter((peak) => peak > 0)
-        return { plugin, frame, play, analyser, shownPeaks, restore }
+        const preview = () => Array.from(wavesurfer.getDecodedData()!.getChannelData(0))
+        const shownPeaks = () => preview().filter((peak) => peak > 0)
+        return {
+          plugin,
+          at,
+          frame,
+          play,
+          audio,
+          preview,
+          shownPeaks,
+          restore: () => {
+            clockSpy.mockRestore()
+            restore()
+          },
+        }
       }
 
-      it.each([
-        ['scrolling', { scrollingWaveform: true, scrollingWaveformWindow: 1 }],
-        ['continuous', { continuousWaveform: true, continuousWaveformDuration: 1 }],
-      ])('%s: shows a short sound at any time between two frames, once', async (_mode, pluginOptions) => {
+      it.each(modes)('%s: shows a short sound once, whenever it comes', async (_mode, pluginOptions) => {
         const { plugin, frame, play, shownPeaks, restore } = setUpMicrophone(pluginOptions)
         try {
           await plugin.startMic()
           frame(11)
           await flushMicrotasks()
 
-          play(0.25, 12) // 1 ms after the last frame
+          play(0.25, 11) // right after a frame
           frame(22)
-          expect(shownPeaks()).toEqual([0.25])
           frame(33)
           expect(shownPeaks()).toEqual([0.25])
 
-          play(0.5, 39) // in the middle
+          play(0.5, 43) // right before a frame
           frame(44)
-          expect(shownPeaks()).toEqual([0.25, 0.5])
           frame(55)
           expect(shownPeaks()).toEqual([0.25, 0.5])
 
-          play(1, 56)
-          frame(199) // a late frame
-          expect(Math.max(...shownPeaks())).toBe(1)
+          play(1, 80)
+          frame(500) // a late frame
+          frame(511)
+          expect(shownPeaks()).toEqual([0.25, 0.5, 1])
         } finally {
           restore()
         }
       })
 
-      it('scrolling: shows the sound that comes in between reading the samples and the time', async () => {
-        const { plugin, frame, play, analyser, shownPeaks, restore } = setUpMicrophone({
-          scrollingWaveform: true,
-          scrollingWaveformWindow: 1,
-        })
+      it('continuous: shows each sound of a late frame at its own time', async () => {
+        const { plugin, frame, play, preview, restore } = setUpMicrophone(continuous)
         try {
           await plugin.startMic()
-          frame(11)
+          frame(10)
           await flushMicrotasks()
 
-          play(0.5, 21)
-          analyser.delay = 128
-          frame(22)
-          expect(shownPeaks()).toEqual([])
-          analyser.delay = 0
-          frame(33)
-          expect(shownPeaks()).toEqual([0.5])
+          play(0.5, 35)
+          play(1, 205)
+          frame(400)
+          expect(preview().indexOf(0.5)).toBe(3)
+          expect(preview().indexOf(1)).toBe(20)
         } finally {
           restore()
         }
       })
 
       it('continuous: shows the sound of an early frame, which has no place of its own, with the next one', async () => {
-        const { plugin, frame, play, shownPeaks, restore } = setUpMicrophone({
-          continuousWaveform: true,
-          continuousWaveformDuration: 1,
-        })
+        const { plugin, frame, play, shownPeaks, restore } = setUpMicrophone(continuous)
         try {
           await plugin.startMic()
           frame(11)
@@ -1132,25 +1151,66 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
         }
       })
 
-      it.each([
-        ['scrolling', { scrollingWaveform: true, scrollingWaveformWindow: 1 }],
-        ['continuous', { continuousWaveform: true, continuousWaveformDuration: 1 }],
-      ])('%s: does not show the sound of a pause', async (_mode, pluginOptions) => {
-        const { plugin, frame, play, shownPeaks, restore } = setUpMicrophone({
-          ...pluginOptions,
-          renderRecordedAudio: false,
-        })
+      it.each(modes)('%s: repeats the last peak while no new sound has come in', async (_mode, pluginOptions) => {
+        const { plugin, frame, play, audio, shownPeaks, restore } = setUpMicrophone(pluginOptions)
         try {
-          await plugin.startRecording()
+          await plugin.startMic()
           frame(11)
           await flushMicrotasks()
 
-          plugin.pauseRecording()
           play(0.5, 12)
+          audio.blockSize = 20
           frame(22)
-          plugin.resumeRecording()
           frame(33)
+          expect(shownPeaks()).toEqual([0.5, 0.5])
+          frame(44)
+          expect(shownPeaks()).toEqual([0.5, 0.5])
+        } finally {
+          restore()
+        }
+      })
+
+      it.each(modes)('%s: misses no sound that comes in while the samples are read', async (_mode, pluginOptions) => {
+        const { plugin, frame, play, audio, shownPeaks, restore } = setUpMicrophone(pluginOptions)
+        try {
+          await plugin.startMic()
+          frame(11)
+          await flushMicrotasks()
+
+          play(0.25, 11)
+          play(0.5, 26)
+          audio.readingTime = 6
+          frame(22) // reads the sound up to 25 ms and ends at 28 ms
+          expect(shownPeaks()).toEqual([0.25])
+          audio.readingTime = 0
+          frame(33)
+          expect(shownPeaks()).toEqual([0.25, 0.5])
+        } finally {
+          restore()
+        }
+      })
+
+      it.each(modes)('%s: shows only the sound of the recording', async (_mode, pluginOptions) => {
+        const { plugin, at, frame, play, shownPeaks, restore } = setUpMicrophone(pluginOptions)
+        try {
+          await plugin.startMic()
+          frame(11)
+          await flushMicrotasks()
+          play(1, 12)
+          at(15)
+          await plugin.startRecording()
+          frame(22)
           expect(shownPeaks()).toEqual([])
+
+          plugin.pauseRecording()
+          play(1, 23)
+          frame(33)
+          play(1, 34)
+          at(37)
+          plugin.resumeRecording()
+          play(0.5, 38)
+          frame(44)
+          expect(shownPeaks()).toEqual([0.5])
         } finally {
           restore()
         }

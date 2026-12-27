@@ -68,6 +68,8 @@ type MicStream = {
   onEnd: () => void
   /** Clear the media source of a rendered recording with the next frame */
   reload: () => void
+  /** Leave the sound up to now out of the live preview */
+  skipSound: () => void
 }
 
 /** @internal test-only: live views of one lifecycle's private state */
@@ -135,8 +137,6 @@ const hosts = new WeakMap<RecordPluginOptions, RecordHost>()
 const DEFAULT_BITS_PER_SECOND = 128000
 const DEFAULT_SCROLLING_WAVEFORM_WINDOW = 5
 const FPS = 100
-/** An AudioContext takes in sound in blocks of this many samples */
-const AUDIO_BLOCK_SIZE = 128
 
 type BarLayout = {
   /** How many bars the renderer draws */
@@ -316,20 +316,36 @@ function setupRecord(
     const analyser = audioContext.createAnalyser()
     source.connect(analyser)
 
-    // Each peak covers all the sound since the previous one. At 48 kHz this
-    // window holds the last 170 ms, so a late frame does not miss any either.
+    // The longest window there is, so that no sound is missed when a frame comes late: 0.7 s at 48 kHz
     if (options.continuousWaveform || options.scrollingWaveform) {
-      analyser.fftSize = 8192
+      analyser.fftSize = 32768
     }
     const dataArray = new Float32Array(analyser.fftSize)
 
+    // How far the live preview has taken in the sound, on the clock of the audio context
     let heardUntil = 0
-    const takePeak = () => {
+    let lastPeak = 0
+
+    /** Cut the sound since the last peak into `count` equal parts and return their peaks */
+    const takePeaks = (count: number) => {
+      // More sound can come in while the samples are read. With the time from before and after,
+      // it is in these peaks, in the next ones or in both.
       const { currentTime, sampleRate } = audioContext
-      // One block more, because it can come in between reading the samples and the time
-      const newSamples = Math.round((currentTime - heardUntil) * sampleRate) + AUDIO_BLOCK_SIZE
+      analyser.getFloatTimeDomainData(dataArray)
+      const newSamples = Math.round((audioContext.currentTime - heardUntil) * sampleRate)
       heardUntil = currentTime
-      return calculateGlobalPeak([dataArray.subarray(-newSamples)])
+
+      const peaks = new Float32Array(count)
+      // Sound comes in blocks, so nothing new yet does not mean silence
+      if (newSamples === 0) return peaks.fill(lastPeak)
+
+      const samples = dataArray.subarray(-newSamples)
+      for (let i = 0; i < count; i++) {
+        const part = samples.subarray((i * samples.length) / count, ((i + 1) * samples.length) / count)
+        peaks[i] = calculateGlobalPeak([part])
+      }
+      lastPeak = peaks[count - 1]
+      return peaks
     }
 
     let sampleIdx = -1
@@ -340,13 +356,7 @@ function setupRecord(
     overrideHostOptions()
 
     const drawWaveform = () => {
-      if (isWaveformPaused) {
-        // The sound during a pause is not part of the next peak
-        heardUntil = audioContext.currentTime
-        return
-      }
-
-      analyser.getFloatTimeDomainData(dataArray)
+      if (isWaveformPaused) return
 
       if (options.scrollingWaveform) {
         // Scrolling waveform - use peak values for smooth rendering
@@ -363,7 +373,7 @@ function setupRecord(
         }
 
         // Add new peak value at the end
-        dataWindow[windowSize - 1] = takePeak()
+        dataWindow[windowSize - 1] = takePeaks(1)[0]
         scrollingFrameCount++
       } else if (options.continuousWaveform) {
         // Continuous waveform
@@ -389,12 +399,13 @@ function setupRecord(
           dataWindow = tempArray
         }
 
-        // An early frame has no place of its own yet, so its sound goes into the next peak
+        // An early frame has no place of its own yet: its sound goes to the next one
         if (nextSampleIdx > sampleIdx) {
-          dataWindow.fill(takePeak(), sampleIdx + 1, nextSampleIdx + 1)
+          dataWindow.set(takePeaks(nextSampleIdx - sampleIdx), sampleIdx + 1)
           sampleIdx = nextSampleIdx
         }
       } else {
+        analyser.getFloatTimeDomainData(dataArray)
         dataWindow = dataArray
       }
 
@@ -482,6 +493,9 @@ function setupRecord(
       },
       reload: () => {
         needsLoad = true
+      },
+      skipSound: () => {
+        heardUntil = audioContext.currentTime
       },
     }
   }
@@ -681,6 +695,7 @@ function setupRecord(
     }
 
     recorder.start(options.mediaRecorderTimeslice)
+    micStream?.skipSound()
     lastStartTime = performance.now()
     lastDuration = 0
     duration = 0
@@ -723,6 +738,7 @@ function setupRecord(
       overrideHostOptionsAgain()
       isWaveformPaused = false
       mediaRecorder?.resume()
+      micStream?.skipSound()
       lastStartTime = performance.now()
       frameScheduler.start(tick)
       ctx.emit('record-resume')
