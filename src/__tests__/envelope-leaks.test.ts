@@ -1,4 +1,5 @@
 import EnvelopePlugin from '../plugins/envelope.js'
+import { signal } from '../reactive/store.js'
 import { createEmitter } from './helpers/create-emitter.js'
 import { installMatchMediaStub } from './helpers/match-media.js'
 import { mockSvgGeometry } from './helpers/svg-geometry.js'
@@ -15,9 +16,11 @@ import { mockSvgGeometry } from './helpers/svg-geometry.js'
 const createWaveSurfer = (duration = 10) => {
   const wrapper = document.createElement('div')
   document.body.appendChild(wrapper)
+  const state = { duration: signal(duration) }
 
   return {
     ...createEmitter(),
+    getState: () => state,
     getWrapper: () => wrapper,
     getDuration: () => duration,
     getDecodedData: () => null,

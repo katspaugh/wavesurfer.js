@@ -538,17 +538,24 @@ const EnvelopePlugin = definePlugin<EnvelopePluginOptions, EnvelopePluginEvents,
       }),
     )
 
+    function updateDuration() {
+      const duration = ctx.wavesurfer.getDuration()
+      if (!duration || duration === lastDuration) return
+      lastDuration = duration
+      polyline?.setDuration(duration)
+    }
+
     ctx.scope.add(
       ctx.wavesurfer.on('redraw', () => {
         // setOptions({ duration }) redraws the waveform without a 'decode' event
-        const duration = ctx.wavesurfer.getDuration()
-        if (duration && duration !== lastDuration) {
-          lastDuration = duration
-          polyline?.setDuration(duration)
-        }
+        updateDuration()
         polyline?.update()
       }),
     )
+
+    // With given peaks, 'decode' comes before the media has loaded its metadata, and nothing redraws the
+    // waveform when its duration is known
+    ctx.scope.add(ctx.state.duration.subscribe(updateDuration))
 
     ctx.scope.add(
       ctx.wavesurfer.on('timeupdate', (time) => {
