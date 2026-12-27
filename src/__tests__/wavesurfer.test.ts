@@ -1270,6 +1270,54 @@ describe('WebAudio backend composition', () => {
     }
   })
 
+  test('getState().currentTime follows the playback with the WebAudio backend', async () => {
+    const { MockAudioContext } = makeMockAudioContext()
+    const originalAudioContext = (globalThis as any).AudioContext
+    ;(globalThis as any).AudioContext = class extends MockAudioContext {
+      createBuffer = jest.fn(() => ({}))
+      createBufferSource = jest.fn(() => ({
+        playbackRate: {},
+        connect: jest.fn(),
+        disconnect: jest.fn(),
+        start: jest.fn(),
+        stop: jest.fn(),
+      }))
+    }
+    jest.useFakeTimers()
+    try {
+      const ws = WaveSurfer.create({ container: document.createElement('div'), backend: 'WebAudio' })
+      await ws.load('', [[0, 1]], 10)
+      const audioContext = (ws as any).webAudioPlayer.audioContext
+      const { currentTime, progressPercent } = ws.getState()
+
+      await ws.play()
+      audioContext.currentTime = 2
+      jest.advanceTimersByTime(250)
+      expect(currentTime.value).toBe(2)
+      expect(progressPercent.value).toBe(0.2)
+
+      audioContext.currentTime = 3
+      ws.pause()
+      expect(currentTime.value).toBe(3)
+
+      await ws.play()
+      // The ended event of the buffer node comes a little late
+      audioContext.currentTime = 10.005
+      const times: number[] = []
+      ws.on('timeupdate', (time) => times.push(time))
+      ;(ws as any).webAudioPlayer.bufferNode.onended()
+      expect(currentTime.value).toBe(10)
+      expect(progressPercent.value).toBe(1)
+      // The time doesn't go past the end and back, which would make a region at the end leave and enter again
+      expect(times.length).toBeGreaterThan(0)
+      expect(times.every((time) => time === 10)).toBe(true)
+      ws.destroy()
+    } finally {
+      jest.useRealTimers()
+      ;(globalThis as any).AudioContext = originalAudioContext
+    }
+  })
+
   test('setOptions() with a new duration keeps getDuration() in step for source-less peaks', async () => {
     const { MockAudioContext } = makeMockAudioContext()
     const originalAudioContext = (globalThis as any).AudioContext
