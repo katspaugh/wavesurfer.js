@@ -614,7 +614,7 @@ export function getViewportWidth(wrapper: HTMLElement | null | undefined): numbe
   const windowWidth = typeof window !== 'undefined' ? window.innerWidth : 0
 
   if (parentWidth && parentWidth < wrapperWidth) return parentWidth
-  return Math.min(wrapperWidth || 800, windowWidth * 0.8)
+  return Math.min(wrapperWidth || 800, windowWidth)
 }
 
 /** Windowed mode always keeps at least this many pixels per second, so it never tries to fit the whole file on screen. */
