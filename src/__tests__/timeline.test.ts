@@ -97,6 +97,7 @@ describe('TimelinePlugin', () => {
     [1, 0.1, 10],
     [10, 0.1, 100],
     [2.1, 0.01, 210],
+    [0.9, 0.3, 3],
   ])('a %ps track with a %ps interval has %p notches and none at its end', (duration, timeInterval, count) => {
     const pxPerSec = 100
     const wavesurfer = createWaveSurfer(duration, duration * pxPerSec)
@@ -257,6 +258,18 @@ describe('TimelinePlugin', () => {
     )
     expect(offsets).toHaveLength(10)
     expect(offsets[0]).toBe(0)
+  })
+
+  test('keeps the first label when the notch time rounds just below the offset', () => {
+    // 3 * 0.3 is 0.8999999999999999, just short of 0.9
+    const wavesurfer = createWaveSurfer(0.9, 90)
+    const plugin = TimelinePlugin.create({ timeInterval: 0.3, primaryLabelSpacing: 1, timeOffset: -0.9 })
+
+    plugin._init(wavesurfer as any)
+
+    expect(labelsOf(wavesurfer, 'primary')).toEqual(['0.9', '1.2', '1.5'])
+    const first = wavesurfer.getWrapper().querySelector<HTMLElement>('[part~="timeline-notch"]')
+    expect(first?.style.left).toBe('0px')
   })
 
   test('preserves high precision offsets for notch positions', () => {

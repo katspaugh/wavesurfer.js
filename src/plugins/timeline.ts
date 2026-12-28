@@ -309,6 +309,10 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
       const endTime = duration + startTime
       const firstNotch = Math.max(Math.ceil(startTime / timeInterval) - 1, 0)
       for (let notches = firstNotch, i = notches * timeInterval; i < endTime; notches++, i = notches * timeInterval) {
+        // A product like 3 * 0.3 falls just below 0.9. Include the start and exclude the end
+        // even when the notch time and the boundary round in opposite directions.
+        if (endTime - i <= Number.EPSILON * endTime) break
+        if (Math.abs(i - startTime) <= Number.EPSILON * startTime) i = startTime
         if (i < startTime) continue
         const notch = notchEl.cloneNode() as HTMLElement
         const isPrimary =
