@@ -108,9 +108,11 @@ const HoverPlugin = definePlugin<HoverPluginOptions, HoverPluginEvents, object>(
   // has to flip at the edge of what is scrolled into view.
   const isLabelOnLeft = (posX: number, labelWidth: number, width: number): boolean => {
     const visibleLeft = ctx.wavesurfer.getScroll()
-    if (opts.labelPreferLeft) return posX - labelWidth > visibleLeft
     const visibleRight = Math.min(width, visibleLeft + ctx.wavesurfer.getWidth())
-    return posX + labelWidth > visibleRight
+    const leftSpace = posX - visibleLeft
+    const rightSpace = visibleRight - posX - lineWidthPx
+    if (leftSpace < labelWidth && rightSpace < labelWidth) return leftSpace > rightSpace
+    return opts.labelPreferLeft ? leftSpace >= labelWidth : rightSpace < labelWidth
   }
 
   let lastPointerPosition: { clientX: number; clientY: number } | null = null
