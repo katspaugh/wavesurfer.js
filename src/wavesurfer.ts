@@ -265,6 +265,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     })
     this.wavesurferState = state
     this.wavesurferActions = actions
+    this.wavesurferActions.setZoom(this.options.minPxPerSec || 0)
     // destroy() is terminal, so the state's computed graph is released with
     // everything else owned by this.scope.
     this.scope.add(dispose)
@@ -571,6 +572,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   public setOptions(options: Partial<WaveSurferOptions>) {
     if (this.isDestroyed) return
     this.options = Object.assign({}, this.options, options)
+    this.wavesurferActions.setZoom(this.options.minPxPerSec || 0)
     if (options.duration && !options.peaks && this.decodedData) {
       // Rebuild the buffer from the existing decoded data with the new duration, keeping
       // every channel at its full resolution (exportPeaks() would downsample and drop channels).
@@ -586,7 +588,10 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       // Peaks without a duration replace those of the current audio.
       // Without decoded data there is nothing to replace: the option is just stored.
       const duration = options.duration || (this.decodedData && this.getDuration())
-      if (duration) this.setDecodedData(Decoder.createBuffer(options.peaks, duration))
+      if (duration) {
+        this.wavesurferActions.setPeaks(options.peaks)
+        this.setDecodedData(Decoder.createBuffer(options.peaks, duration))
+      }
     }
     // Turning dragToSeek off drops a drag in progress, so there is no drag end to seek on
     if (!this.options.dragToSeek) this.isDragSeekPending = false
