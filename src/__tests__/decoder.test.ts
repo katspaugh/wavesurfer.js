@@ -86,6 +86,18 @@ describe('Decoder', () => {
     })
   })
 
+  describe('createBuffer validation', () => {
+    test('rejects channels of different lengths', () => {
+      expect(() => Decoder.createBuffer([[0.5, 0.5], [0.5]], 1)).toThrow(/same length/)
+      expect(() => Decoder.createBuffer([[0.5], []], 1)).toThrow(/same length/)
+    })
+
+    test('rejects a duration that is not a positive finite number', () => {
+      expect(() => Decoder.createBuffer([[0.5]], NaN)).toThrow(/duration/)
+      expect(() => Decoder.createBuffer([[0.5]], Infinity)).toThrow(/duration/)
+    })
+  })
+
   describe('createBuffer copyFromChannel/copyToChannel', () => {
     test('copyFromChannel copies channel data into the destination', () => {
       const buffer = Decoder.createBuffer([[0, 0.25, 0.5, 0.75]], 1)
