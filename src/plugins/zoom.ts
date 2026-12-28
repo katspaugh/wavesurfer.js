@@ -96,6 +96,7 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
   let pointerTime = 0
   let oldX = 0
   let lastScrollX = 0
+  let lastWheelZoom = 0
   let startZoom = 0
   // The maximum when `startZoom` was taken. The exponential step size comes
   // from these two, so it stays the same when the container is resized later:
@@ -176,11 +177,9 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
       const width = container.clientWidth
       const scrollX = ctx.wavesurfer.getScroll()
 
-      // Update pointerTime only if the pointer position has changed (this prevents
-      // the waveform from drifting during fixed zooming) or if the container was
-      // scrolled since the last wheel step (e.g. by the user) — reusing the cached
-      // anchor with a different scroll would zoom around a stale time.
-      if (x !== oldX || oldX === 0 || scrollX !== lastScrollX) {
+      // Keep the same time across wheel steps despite scroll rounding. A pointer move,
+      // external scroll or programmatic zoom changes the time under the pointer.
+      if (x !== oldX || oldX === 0 || scrollX !== lastScrollX || oldMinPxPerSec !== lastWheelZoom) {
         pointerTime = (scrollX + x) / oldMinPxPerSec
       }
       oldX = x
@@ -196,9 +195,8 @@ const ZoomPlugin = definePlugin<ZoomPluginOptions, ZoomPluginEvents, object>('Zo
         container.scrollLeft = (pointerTime - newLeftSec) * newMinPxPerSec
       }
 
-      // Remember the scroll position this step produced so the next wheel step
-      // can detect an external scroll and re-derive the anchor.
       lastScrollX = container.scrollLeft
+      lastWheelZoom = getCurrentZoom(duration)
 
       // Reset the accumulated delta
       accumulatedDelta = 0
