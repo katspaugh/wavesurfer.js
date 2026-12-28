@@ -331,9 +331,8 @@ describe('WaveSurfer public methods', () => {
   test('play sets start and end', async () => {
     const ws = createWs()
     Object.defineProperty(ws.getMediaElement()!, 'paused', { configurable: true, value: false })
-    const spy = jest.spyOn(ws, 'setTime')
     await ws.play(2, 4)
-    expect(spy).toHaveBeenCalledWith(2)
+    expect(ws.getCurrentTime()).toBe(2)
     expect((ws as any).stopAtPosition).toBe(4)
   })
 
@@ -634,6 +633,28 @@ describe('WaveSurfer public methods', () => {
 
     expect(media.pause).not.toHaveBeenCalled()
     expect(ws.getCurrentTime()).toBe(7)
+    ws.destroy()
+  })
+
+  test('keeps the stop of a play(start, end) called by a listener during the seek of another one', async () => {
+    const ws = createWs()
+    const media = ws.getMediaElement() as HTMLMediaElement & { play: jest.Mock; pause: jest.Mock }
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    let nested: Promise<void> | undefined
+    ws.once('timeupdate', () => {
+      nested = ws.play(10, 15)
+    })
+
+    await ws.play(1, 5)
+    await nested
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(media.pause).not.toHaveBeenCalled()
+    expect(ws.getCurrentTime()).toBe(10)
+
+    media.currentTime = 15.01
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(media.pause).toHaveBeenCalledTimes(1)
+    expect(ws.getCurrentTime()).toBe(15)
     ws.destroy()
   })
 

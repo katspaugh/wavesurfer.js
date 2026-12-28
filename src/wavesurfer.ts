@@ -1020,9 +1020,13 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   /** Jump to a specific time in the audio (in seconds) */
   public setTime(time: number) {
     if (this.isDestroyed) return
-    this.stopAtPosition = null
     // A play(start, end) that is still pending must not arm its stop after this seek
     this.playRequest++
+    this.seek(time)
+  }
+
+  private seek(time: number) {
+    this.stopAtPosition = null
     // The player doesn't know the duration when there are peaks but no audio, so limit the time here
     const duration = this.getDuration()
     this.player.setTime(duration > 0 ? Math.min(time, duration) : time)
@@ -1119,10 +1123,11 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     // that Player.destroy() deliberately leaves untouched (user-supplied
     // elements). Resolve as a no-op, consistent with the other mutators.
     if (this.isDestroyed) return
-    if (start != null) {
-      this.setTime(start)
-    }
+    // Before the seek: a 'timeupdate' listener can call play() during it, and that newer call must win
     const request = ++this.playRequest
+    if (start != null) {
+      this.seek(start)
+    }
 
     const playResult = await this.player.play()
     // A seek that lands while play() is still pending drops the stop, like a later one.
