@@ -85,4 +85,39 @@ describe('Fetcher', () => {
     expect(blob.size).toBe(5)
     expect(blob.type).toBe('video/mp4')
   })
+
+  test.each(['before', 'after'])(
+    'fetchBlob leaves no unhandled rejection when aborted %s progress tracking starts',
+    async (when) => {
+      const abortError = new DOMException('The operation was aborted.', 'AbortError')
+      const controller = new AbortController()
+      // The abort puts the stream into an error state, so read() and cancel() both reject
+      const reader = {
+        read: jest.fn().mockRejectedValue(abortError),
+        cancel: jest.fn().mockRejectedValue(abortError),
+      }
+      const response = {
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers(),
+        body: { getReader: () => reader },
+        clone() {
+          return this
+        },
+        blob: async () => {
+          controller.abort()
+          throw abortError
+        },
+      } as unknown as Response
+
+      global.fetch = jest.fn().mockResolvedValue(response)
+      if (when === 'before') controller.abort()
+
+      await expect(Fetcher.fetchBlob('url', jest.fn(), { signal: controller.signal })).rejects.toBe(abortError)
+      expect(reader.cancel).toHaveBeenCalledTimes(1)
+
+      // Jest fails the test if a rejection is still unhandled by now
+      await new Promise((resolve) => setTimeout(resolve))
+    },
+  )
 })
