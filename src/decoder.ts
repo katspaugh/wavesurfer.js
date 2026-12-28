@@ -43,16 +43,23 @@ function createBuffer(channelData: Array<Float32Array | number[]>, duration: num
   if (!channelData || channelData.length === 0) {
     throw new Error('channelData must be a non-empty array')
   }
-  if (duration <= 0) {
+  if (!Number.isFinite(duration) || duration <= 0) {
     throw new Error('duration must be greater than 0')
   }
 
   // If a single array of numbers is passed, make it an array of arrays
   if (typeof channelData[0] === 'number') channelData = [channelData as unknown as number[]]
 
-  // Validate channel data after conversion
+  // Validate channel data after conversion. Every channel of an AudioBuffer
+  // has the same length, so a shorter (or empty) later channel -- a truncated
+  // peaks file, say -- would leave getChannelData() disagreeing with length.
   if (!channelData[0] || channelData[0].length === 0) {
     throw new Error('channelData must contain non-empty channel arrays')
+  }
+  for (let i = 1; i < channelData.length; i++) {
+    if (!channelData[i] || channelData[i].length !== channelData[0].length) {
+      throw new Error('all channels in channelData must have the same length')
+    }
   }
 
   // Normalize to -1..1 (returns scaled copies when scaling is needed --
