@@ -1421,6 +1421,55 @@ describe('Auto-scroll while dragging, resizing, or creating a region', () => {
     wavesurfer.emit('scroll', 0, 0, 30, 130)
     expect(created[0].end).toBeCloseTo(end)
   })
+
+  describe('drag-creation after the container has scrolled', () => {
+    // 10px are 1s. The pointer goes down at 5s, and a new region has an initial size of 0.5s
+    const createWithScroll = (firstX: number, firstScroll: number) => {
+      const { wavesurfer, plugin, wrapper } = setup()
+      wavesurfer.getScroll.mockReturnValue(50)
+      const initialized: Array<{ start: number; end: number }> = []
+      plugin.on('region-initialized', (region) => initialized.push(region))
+      plugin.enableDragSelection({})
+      startDrag(wrapper, 50, firstX)
+      wavesurfer.emit('scroll', 0, 0, firstScroll, firstScroll + 100)
+      return { wavesurfer, region: initialized[0] }
+    }
+
+    test('the end follows a pointer that goes back past where it went down on the screen', () => {
+      const { region } = createWithScroll(60, 80)
+      expect(region.start).toBeCloseTo(5)
+      expect(region.end).toBeCloseTo(9.5)
+
+      // Left of 50px on the screen, but still 2.5s after the start in the scrolled waveform
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 45, clientY: 10 }))
+      endDrag(45)
+
+      expect(region.start).toBeCloseTo(5)
+      expect(region.end).toBeCloseTo(8)
+    })
+
+    test('the start follows a pointer that goes back past where it went down on the screen', () => {
+      const { region } = createWithScroll(40, 20)
+      expect(region.start).toBeCloseTo(1)
+      expect(region.end).toBeCloseTo(5.5)
+
+      window.dispatchEvent(new MouseEvent('pointermove', { clientX: 55, clientY: 10 }))
+      endDrag(55)
+
+      expect(region.start).toBeCloseTo(2.5)
+      expect(region.end).toBeCloseTo(5.5)
+    })
+
+    test('scrolling part of the way back shortens the region', () => {
+      const { wavesurfer, region } = createWithScroll(60, 80)
+
+      wavesurfer.emit('scroll', 0, 0, 70, 170)
+      endDrag()
+
+      expect(region.start).toBeCloseTo(5)
+      expect(region.end).toBeCloseTo(8.5)
+    })
+  })
 })
 
 describe('Label stacking and the regions in the DOM', () => {
