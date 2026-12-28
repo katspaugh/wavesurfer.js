@@ -199,6 +199,8 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   // settles (a superseded load leaves it to the newer one). replacePeaks()
   // reads it to stay out of an in-flight load's way.
   private pendingLoadScope: Scope | null = null
+  // Rejects the load that is waiting for the media to report its duration
+  private rejectPendingDuration: ((error: Error) => void) | null = null
   // destroy() is terminal: once true, load()/loadBlob() reject and
   // registerPlugin() throws. Create a new instance instead of reusing a
   // destroyed one.
@@ -403,7 +405,12 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
         } else {
           error = new Error('Media error')
         }
-        this.emit('error', error)
+        // A load that can't go on without the media fails with this error, and emits it itself
+        if (this.rejectPendingDuration) {
+          this.rejectPendingDuration(error)
+        } else {
+          this.emit('error', error)
+        }
         this.stopAtPosition = null
       }),
     )
@@ -780,11 +787,21 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       if (previousTime !== 0 && this.getCurrentTime() === 0) this.renderer.renderProgress(0)
 
       // Wait for the audio duration
-      const audioDuration = await new Promise<number>((resolve) => {
+      const audioDuration = await new Promise<number>((resolvePromise, rejectPromise) => {
         const staticDuration = duration || this.getDuration()
         if (staticDuration) {
-          resolve(staticDuration)
+          resolvePromise(staticDuration)
         } else {
+          const reject = (error: Error) => {
+            this.rejectPendingDuration = null
+            rejectPromise(error)
+          }
+          const resolve = (value: number) => {
+            // A newer load may be waiting by now
+            if (this.rejectPendingDuration === reject) this.rejectPendingDuration = null
+            resolvePromise(value)
+          }
+          this.rejectPendingDuration = reject
           this.mediaEventScope.add(
             this.player.onMediaEvent('loadedmetadata', () => resolve(this.getDuration()), { once: true }),
           )

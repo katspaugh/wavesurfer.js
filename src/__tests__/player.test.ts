@@ -694,6 +694,21 @@ describe('Player', () => {
     expect(internalMedia.hasAttribute('src')).toBe(false)
   })
 
+  test('setSrc sets the same source again only after it failed', () => {
+    const media = createMedia()
+    const player = new TestPlayer({ media })
+    const url = 'http://x/a.mp3'
+    player.setSource(url)
+    const setSrc = jest.spyOn(media, 'src', 'set')
+
+    player.setSource(url)
+    expect(setSrc).not.toHaveBeenCalled()
+
+    Object.defineProperty(media, 'error', { configurable: true, value: { code: 4, message: '' } })
+    player.setSource(url)
+    expect(setSrc).toHaveBeenCalledWith(url)
+  })
+
   test('setSrc does not overwrite src on a replacement element swapped in during removeAttribute', () => {
     const media = createMedia()
     media.setAttribute('src', 'https://example.com/old.mp3')

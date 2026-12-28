@@ -280,7 +280,8 @@ class Player {
   public setSrc(url: string, blob?: Blob) {
     const prevSrc = this.getSrc()
     const generation = ++this.srcGeneration
-    if (url && prevSrc === url) return // no need to change the source
+    // No need to change the source, unless it failed: then load it again
+    if (url && prevSrc === url && !this.media.error) return
 
     // A new source drops the queued 'pause'. Report it while the previous source and position are still there.
     if ((url || blob) && this._isPlaying.value && 'dispatchEvent' in this.media) {
