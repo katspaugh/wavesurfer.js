@@ -899,6 +899,7 @@ class Renderer {
     this.scrollContainer.classList.toggle('noScrollbar', !!this.options.hideScrollbar)
     this.cursor.style.backgroundColor = utils.resolveCursorColor(this.options)
     this.cursor.style.width = `${this.options.cursorWidth}px`
+    this.offsetCursor()
 
     // Layout is now settled (wrapper width + scrollContainer overflow both
     // just set above): re-read the DOM's actual scroll metrics into
@@ -1001,6 +1002,12 @@ class Renderer {
     }
   }
 
+  /** Shift the cursor by a part of its width, so that it stays inside the waveform from start to end */
+  private offsetCursor() {
+    const { cursorWidth } = this.options
+    this.cursor.style.transform = cursorWidth ? `translateX(-${(this.lastProgress ?? 0) * cursorWidth}px)` : ''
+  }
+
   renderProgress(progress: number, isPlaying?: boolean) {
     if (isNaN(progress)) return
     // Kept on every update, scrolled or not (dragging, auto-scroll off), so
@@ -1011,9 +1018,7 @@ class Renderer {
     this.canvasWrapper.style.setProperty('--waveform-progress', `${progress}`)
     this.progressWrapper.style.width = `${percents}%`
     this.cursor.style.left = `${percents}%`
-    this.cursor.style.transform = this.options.cursorWidth
-      ? `translateX(-${progress * this.options.cursorWidth}px)`
-      : ''
+    this.offsetCursor()
 
     // Only scroll if we have valid audio data to prevent race conditions during loading
     if (this.isScrollable.value && this.options.autoScroll && this.audioData && this.audioData.duration > 0) {
