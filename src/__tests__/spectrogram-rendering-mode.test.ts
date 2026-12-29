@@ -707,6 +707,7 @@ describe('external container zoom and scroll sync (#4023)', () => {
 
     expect(wrapper.style.width).toBe('2400px')
     expect(scrollEl.style.overflowX).toBe('auto')
+    expect(scrollEl.style.direction).toBe('ltr')
     expect(scrollEl.scrollLeft).toBe(300)
 
     scrollPos = 550
@@ -724,6 +725,7 @@ describe('external container zoom and scroll sync (#4023)', () => {
 
     expect(wrapper.style.width).toBe('100%')
     expect(scrollEl.style.overflowX).toBe('hidden')
+    expect(scrollEl.style.direction).toBe('')
     expect(scrollEl.scrollLeft).toBe(0)
 
     plugin.destroy()

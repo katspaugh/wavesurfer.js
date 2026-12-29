@@ -875,6 +875,7 @@ class Renderer {
 
     // Determine the width of the waveform
     const pixelRatio = this.getPixelRatio()
+    const { direction } = getComputedStyle(this.container)
     const parentWidth = this.scrollContainer.clientWidth - this.containerInlinePadding
     const { scrollWidth, isScrollable, useParentWidth, width } = utils.calculateWaveformLayout({
       duration: audioData.duration,
@@ -896,6 +897,9 @@ class Renderer {
 
     // Set additional styles
     this.scrollContainer.style.overflowX = this.isScrollable.value ? 'auto' : 'hidden'
+    // A right-to-left scroll container counts scrollLeft from the right, so only its content keeps the page's direction
+    this.scrollContainer.style.direction = isScrollable ? 'ltr' : ''
+    this.wrapper.style.direction = isScrollable ? direction : ''
     this.scrollContainer.classList.toggle('noScrollbar', !!this.options.hideScrollbar)
     this.cursor.style.backgroundColor = utils.resolveCursorColor(this.options)
     this.cursor.style.width = `${this.options.cursorWidth}px`
