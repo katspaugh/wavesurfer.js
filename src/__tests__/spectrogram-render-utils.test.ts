@@ -14,6 +14,9 @@ import {
   hzToScale,
   scaleToHz,
   paintColumnPixels,
+  freqType,
+  unitType,
+  getLabelFrequency,
 } from '../spectrogram-render-utils.js'
 
 const SCALES = ['mel', 'logarithmic', 'bark', 'erb'] as const
@@ -415,5 +418,22 @@ describe('paintColumnPixels floors fractional bin values', () => {
     expect(data[4]).toBe(254)
     // row 2 (300.9 -> clamps to 255 first, floor is a no-op) at pixelIndex 0
     expect(data[0]).toBe(255)
+  })
+})
+
+describe('frequency label units', () => {
+  it('switches to kHz when the rounded value reaches 1000 Hz', () => {
+    expect([freqType(999.4), unitType(999.4)]).toEqual(['999', 'Hz'])
+    expect([freqType(999.5), unitType(999.5)]).toEqual(['1.0', 'kHz'])
+    expect([freqType(999.96), unitType(999.96)]).toEqual(['1.0', 'kHz'])
+    expect([freqType(1000), unitType(1000)]).toEqual(['1.0', 'kHz'])
+    expect([freqType(440), unitType(440)]).toEqual(['440', 'Hz'])
+  })
+
+  it('labels the second line of a 5 Hz to 9950 Hz axis as 1.0 kHz', () => {
+    // 512 px gives labelIndex 10, so label 1 sits at 999.5 Hz
+    const freq = getLabelFrequency(1, 10, 5, 9950, 'linear')
+    expect(freq).toBeCloseTo(999.5)
+    expect(`${freqType(freq)} ${unitType(freq)}`).toBe('1.0 kHz')
   })
 })
