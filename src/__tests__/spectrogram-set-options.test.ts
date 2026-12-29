@@ -1206,6 +1206,41 @@ describe('SpectrogramPlugin with the splitChannels option of the waveform', () =
     expect(posted()).toHaveLength(2)
   })
 
+  it('discards a pending quality redraw when switching to split channels', async () => {
+    const waveformOptions: { minPxPerSec: number; splitChannels?: object[] } = { minPxPerSec: 100 }
+    const stereo = { ...createFakeAudioBuffer(new Float32Array(20 * 8000)), numberOfChannels: 2 } as AudioBuffer
+    const h = createPlugin({ rendering: 'windowed', height: 100 }, { buffer: stereo, waveformOptions })
+    await firstDraw()
+
+    // Scroll to a new segment at the new zoom before the quality update runs.
+    waveformOptions.minPxPerSec = 300
+    h.emitter.emit('redraw')
+    h.element.parentElement!.scrollLeft = 3600
+    h.emitter.emit('scroll')
+    nextFrame()
+    respond()
+    await flush()
+
+    let finishBitmap!: () => void
+    createImageBitmapMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBitmap = () => resolve({ close: jest.fn() })
+        }),
+    )
+    jest.advanceTimersByTime(500)
+
+    waveformOptions.splitChannels = [{}, {}]
+    h.emitter.emit('redraw')
+    nextFrame()
+    respond(lastPosted(), [...makeFrequencies(), ...makeFrequencies()])
+    await flush()
+    finishBitmap()
+    await flush()
+
+    expect(Array.from(h.element.querySelectorAll('canvas'), (canvas) => canvas.height)).toEqual([200])
+  })
+
   it('follows a change of the option in windowed mode', async () => {
     const waveformOptions: { splitChannels?: object[] } = {}
     const stereo = { ...makeBuffer(), numberOfChannels: 2 } as AudioBuffer
