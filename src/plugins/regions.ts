@@ -597,9 +597,12 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     const isRegionCreating = startTime !== undefined // startTime is passed when the region is being created.
     if (isRegionCreating) {
       if (this.updatingSide && this.updatingSide !== side) {
+        // The pointer has crossed the start of the drag: the edge that it was dragging becomes the other one
         if (this.updatingSide === 'start') {
+          newEnd = Math.max(startTime, this.start + deltaSeconds)
           newStart = startTime
         } else {
+          newStart = Math.min(startTime, this.end + deltaSeconds)
           newEnd = startTime
         }
       }

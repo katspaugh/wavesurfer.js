@@ -677,6 +677,36 @@ describe('Region length constraints during drag-creation', () => {
     const region = created[0]
     expect(region.end - region.start).toBeGreaterThanOrEqual(2 - 1e-9)
   })
+
+  // 10px are 1s, and a new region has an initial size of 0.5s
+  test.each([
+    { name: 'left', firstX: 80, first: [5, 8.5], lastX: 30, last: [3.5, 5] },
+    { name: 'right', firstX: 20, first: [2, 5.5], lastX: 70, last: [5, 7] },
+  ])('follows a pointer that crosses the start of the drag to the $name in one step', (step) => {
+    const wavesurfer = createWaveSurfer(10)
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+
+    const wrapper = wavesurfer.getWrapper()
+    mockRect(wrapper, { left: 0, top: 0, width: 100, height: 100 })
+    const regionsContainer = wrapper.querySelector<HTMLElement>('[part="regions-container"]')!
+    mockRect(regionsContainer, { left: 0, top: 0, width: 100, height: 100 })
+
+    const initialized: Array<{ start: number; end: number }> = []
+    plugin.on('region-initialized', (region) => initialized.push(region))
+    plugin.enableDragSelection({})
+
+    wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 10, bubbles: true }))
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: step.firstX, clientY: 10 }))
+    const [region] = initialized
+    expect(region.start).toBeCloseTo(step.first[0])
+    expect(region.end).toBeCloseTo(step.first[1])
+
+    window.dispatchEvent(new MouseEvent('pointermove', { clientX: step.lastX, clientY: 10 }))
+    window.dispatchEvent(new MouseEvent('pointerup', { clientX: step.lastX, clientY: 10 }))
+    expect(region.start).toBeCloseTo(step.last[0])
+    expect(region.end).toBeCloseTo(step.last[1])
+  })
 })
 
 describe('Region length constraints during dragging', () => {
