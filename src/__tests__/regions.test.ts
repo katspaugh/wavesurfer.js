@@ -680,9 +680,11 @@ describe('Region length constraints during drag-creation', () => {
 
   // 10px are 1s, and a new region has an initial size of 0.5s
   test.each([
-    { name: 'left', firstX: 80, first: [5, 8.5], lastX: 30, last: [3.5, 5] },
-    { name: 'right', firstX: 20, first: [2, 5.5], lastX: 70, last: [5, 7] },
-  ])('follows a pointer that crosses the start of the drag to the $name in one step', (step) => {
+    { name: 'to the left', options: {}, firstX: 80, first: [5, 8.5], lastX: 30, last: [3, 5] },
+    { name: 'to the right', options: {}, firstX: 20, first: [2, 5.5], lastX: 70, last: [5, 7] },
+    { name: 'by less than the initial size', options: {}, firstX: 80, first: [5, 8.5], lastX: 48, last: [4.8, 5] },
+    { name: 'from past maxLength', options: { maxLength: 2 }, firstX: 90, first: [5, 7], lastX: 40, last: [4, 5] },
+  ])('follows a pointer that crosses the start of the drag $name in one step', (step) => {
     const wavesurfer = createWaveSurfer(10)
     const plugin = RegionsPlugin.create()
     plugin._init(wavesurfer as any)
@@ -694,7 +696,7 @@ describe('Region length constraints during drag-creation', () => {
 
     const initialized: Array<{ start: number; end: number }> = []
     plugin.on('region-initialized', (region) => initialized.push(region))
-    plugin.enableDragSelection({})
+    plugin.enableDragSelection(step.options)
 
     wrapper.dispatchEvent(new MouseEvent('pointerdown', { clientX: 50, clientY: 10, bubbles: true }))
     window.dispatchEvent(new MouseEvent('pointermove', { clientX: step.firstX, clientY: 10 }))
