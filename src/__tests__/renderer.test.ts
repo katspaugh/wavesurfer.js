@@ -325,6 +325,26 @@ describe('Renderer', () => {
     expect((renderer as any).options.minPxPerSec).toBe(20)
   })
 
+  test('uses the clamped wrapper width for both peak slices and progress clipping', async () => {
+    const draw = jest.fn()
+    const ws = WaveSurfer.create({ container, renderFunction: ([channel]) => draw(channel[0]) })
+    const wrapper = ws.getWrapper()
+    const scroller = wrapper.parentElement!
+    // Simulate a browser that limits the requested 2000px to 1000px.
+    Object.defineProperty(scroller, 'clientWidth', { value: 100 })
+    Object.defineProperty(scroller, 'scrollWidth', { value: 1000 })
+    Object.defineProperty(wrapper, 'clientWidth', { value: 1000 })
+
+    await ws.load('', [new Float32Array(100).fill(1, -10)], 10)
+    ws.zoom(200)
+    ws.setTime(9.5)
+    scroller.dispatchEvent(new Event('scroll'))
+
+    expect(draw).toHaveBeenCalledWith(1)
+    expect(wrapper.querySelector<HTMLElement>('.canvases')?.style.getPropertyValue('--waveform-width')).toBe('1000px')
+    ws.destroy()
+  })
+
   test('the cursor has a color when progressColor is a gradient', async () => {
     renderer.setOptions({ ...(renderer as any).options, cursorColor: undefined, progressColor: ['red', 'blue'] })
     await renderer.render(createAudioBuffer([[0, 0.5, -0.5]]))

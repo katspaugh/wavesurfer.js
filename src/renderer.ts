@@ -876,13 +876,14 @@ class Renderer {
     // Determine the width of the waveform
     const pixelRatio = this.getPixelRatio()
     const parentWidth = this.scrollContainer.clientWidth - this.containerInlinePadding
-    const { scrollWidth, isScrollable, useParentWidth, width } = utils.calculateWaveformLayout({
+    const layout = utils.calculateWaveformLayout({
       duration: audioData.duration,
       minPxPerSec: this.options.minPxPerSec || 0,
       parentWidth,
       fillParent: this.options.fillParent,
       pixelRatio,
     })
+    const { scrollWidth, isScrollable, useParentWidth } = layout
 
     // Whether the container should scroll
     this.isScrollable.set(isScrollable)
@@ -892,13 +893,17 @@ class Renderer {
     // A percentage alone loses the waveform's intrinsic width on the next resize.
     this.wrapper.style.minWidth =
       useParentWidth && scrollWidth > 0 && this.options.width == null ? `${scrollWidth}px` : ''
-    this.canvasWrapper.style.setProperty('--waveform-width', `${width / pixelRatio}px`)
 
     // Set additional styles
     this.scrollContainer.style.overflowX = this.isScrollable.value ? 'auto' : 'hidden'
     this.scrollContainer.classList.toggle('noScrollbar', !!this.options.hideScrollbar)
     this.cursor.style.backgroundColor = utils.resolveCursorColor(this.options)
     this.cursor.style.width = `${this.options.cursorWidth}px`
+
+    // Browsers cap very wide elements. Slice and clip against the same scroll width as the playhead.
+    const actualWidth = isScrollable ? this.scrollContainer.scrollWidth : 0
+    const width = actualWidth && actualWidth < scrollWidth ? actualWidth * pixelRatio : layout.width
+    this.canvasWrapper.style.setProperty('--waveform-width', `${width / pixelRatio}px`)
 
     // Layout is now settled (wrapper width + scrollContainer overflow both
     // just set above): re-read the DOM's actual scroll metrics into
