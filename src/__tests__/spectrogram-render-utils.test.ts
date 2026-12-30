@@ -306,6 +306,18 @@ describe('applySparseFilterBank', () => {
       expect(Array.from(mapped).every(Number.isFinite)).toBe(true)
     }
   })
+
+  it.each(SCALES)('keeps the level of a tone in every bin on the %s scale', (scale) => {
+    const bins = 256
+    const filterBank = createSparseFilterBankForScale(scale, bins, bins * 2, 44100)!
+    const peaks = Array.from({ length: bins }, (_, bin) => {
+      const spectrum = new Float32Array(bins)
+      spectrum[bin] = 1
+      return Math.max(...applySparseFilterBank(spectrum, filterBank))
+    })
+    // A center between two bins shares the tone with both, but at least half of it stays
+    expect(Math.min(...peaks)).toBeGreaterThanOrEqual(0.5)
+  })
 })
 
 /**
