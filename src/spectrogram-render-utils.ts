@@ -150,7 +150,8 @@ function createSparseFilterBank(
 /**
  * Interpolates each row between the two FFT bins around its center. Where rows are more than a bin
  * apart (high frequencies), a tone between two rows would not show, so a row also takes the peak
- * of the bins that are closest to it.
+ * of the bins that are closest to it. Their weights grow with the distance between the rows, so the
+ * level of a tone doesn't jump where this starts.
  */
 export function applySparseFilterBank(fftPoints: Float32Array, filterBank: SparseFilter[]): Float32Array {
   const numFilters = filterBank.length
@@ -170,9 +171,11 @@ export function applySparseFilterBank(fftPoints: Float32Array, filterBank: Spars
     const next = filterBank[i + 1]
     const nextCenter = next ? next.lo + next.weightHi : fftPoints.length
     const nextEdge = next ? (center + nextCenter) / 2 : fftPoints.length
-    if (nextEdge - edge > 1) {
+    const width = nextEdge - edge
+    if (width > 1) {
       for (let bin = Math.ceil(edge); bin < nextEdge; bin++) {
-        if (fftPoints[bin] > logSpectrum[i]) logSpectrum[i] = fftPoints[bin]
+        const level = fftPoints[bin] * Math.min(1, width - Math.abs(bin - center))
+        if (level > logSpectrum[i]) logSpectrum[i] = level
       }
     }
     center = nextCenter
