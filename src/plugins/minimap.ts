@@ -133,6 +133,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     // ctx.scope (not miniScope) so it survives a minimap reinit (e.g. on
     // 'decode') and is only ever cancelled explicitly below.
     let cancelDragTimeout: (() => void) | null = null
+    let debouncedSeek: (() => void) | null = null
     // A drag on the minimap that seeks the main waveform when it ends
     let isDragSeekPending = false
     // A drag on the main waveform that seeks when it ends: until then, the
@@ -163,7 +164,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
 
     function onMinimapDrag(relativeX: number) {
       cancelDragTimeout?.()
-      cancelDragTimeout = null
+      debouncedSeek = null
 
       if (seeksOnDragEnd(opts.dragToSeek)) {
         isDragSeekPending = true
@@ -183,10 +184,11 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
         debounceTime = dragToSeek.debounceTime ?? 200
       }
 
-      cancelDragTimeout = ctx.scope.timeout(() => {
+      debouncedSeek = () => {
+        debouncedSeek = null
         ctx.wavesurfer.seekTo(relativeX)
-        cancelDragTimeout = null
-      }, debounceTime)
+      }
+      cancelDragTimeout = ctx.scope.timeout(debouncedSeek, debounceTime)
     }
 
     function updateOverlay(startTime?: number, endTime?: number) {
@@ -227,7 +229,7 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
       miniScope = ctx.scope.child()
 
       cancelDragTimeout?.()
-      cancelDragTimeout = null
+      debouncedSeek = null
       isDragSeekPending = false
     }
 
@@ -282,6 +284,9 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
       // Before the forwarders, so that the plugin's 'dragend' fires after the seek
       miniScope.add(
         miniWavesurfer.on('dragend', (relativeX) => {
+          // Nothing is left to debounce
+          cancelDragTimeout?.()
+          debouncedSeek?.()
           if (!isDragSeekPending) return
           isDragSeekPending = false
           ctx.wavesurfer.seekTo(relativeX)
