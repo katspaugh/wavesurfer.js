@@ -384,11 +384,35 @@ export function computeCanvasPlan({
 }
 
 /**
+ * The absolute values of a channel between two positions, one for each pixel, for a channel with fewer
+ * samples than pixels. The pixels between two samples are on a straight line from one to the other.
+ */
+function stretchChannel(channel: Float32Array | number[], start: number, end: number, pixels: number): Float32Array {
+  const samplesPerPixel = (end - start) / pixels
+  const getPeak = (index: number) => Math.abs(channel[Math.min(index, channel.length - 1)])
+
+  return Float32Array.from({ length: pixels }, (_, x) => {
+    const position = start + x * samplesPerPixel
+    const next = Math.ceil(position)
+    // A sample that is on this pixel keeps its full height
+    if (next < position + samplesPerPixel) return getPeak(next)
+    const previous = next - 1
+    return getPeak(previous) + (getPeak(next) - getPeak(previous)) * (position - previous)
+  })
+}
+
+/**
  * The part of each channel under one canvas, in proportion to where the canvas
  * is along the waveform. These are copies, which the caller may change, unless
  * `readOnly` says the caller only reads them: then a typed array is not copied
  * but viewed (`subarray`), which costs nothing however long the audio is. A
  * view shares the audio's memory, so writing to one writes to the audio.
+ *
+ * With `pixels`, the width of the canvas in device pixels, a channel that has
+ * fewer samples under the canvas than that (peaks of a low resolution, zoomed
+ * in) is stretched to one value per pixel. A canvas rarely starts or ends right
+ * at such a sample, so whole samples alone would draw it in the wrong place and
+ * leave a gap to the next canvas.
  */
 export function sliceChannelData({
   channelData,
@@ -396,16 +420,23 @@ export function sliceChannelData({
   clampedWidth,
   totalWidth,
   readOnly = false,
+  pixels = 0,
 }: {
   channelData: ChannelData
   offset: number
   clampedWidth: number
   totalWidth: number
   readOnly?: boolean
+  pixels?: number
 }): ChannelData {
   return channelData.map((channel) => {
-    const start = Math.floor((offset / totalWidth) * channel.length)
-    const end = Math.floor(((offset + clampedWidth) / totalWidth) * channel.length)
+    const startPosition = (offset / totalWidth) * channel.length
+    const endPosition = ((offset + clampedWidth) / totalWidth) * channel.length
+    if (channel.length > 0 && endPosition - startPosition < pixels) {
+      return stretchChannel(channel, startPosition, endPosition, pixels)
+    }
+    const start = Math.floor(startPosition)
+    const end = Math.floor(endPosition)
     if (readOnly && channel instanceof Float32Array) return channel.subarray(start, end)
     return channel.slice(start, end)
   })

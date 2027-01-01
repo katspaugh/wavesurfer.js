@@ -743,13 +743,14 @@ class Renderer {
       drawnIndexes[index] = true
       // The waveform only reads its slices, so they can be views of the audio rather than copies of
       // it (which, drawn whole, copied the entire recording on every render). A custom renderFunction
-      // may write to what it is given, so it keeps getting copies.
+      // may write to what it is given, so it keeps getting copies, and it gets the samples as they are.
       const data = utils.sliceChannelData({
         channelData,
         offset: slot.offset,
         clampedWidth: slot.width,
         totalWidth,
         readOnly: !options.renderFunction,
+        pixels: options.renderFunction ? 0 : Math.round(slot.width * pixelRatio),
       })
       this.renderSingleCanvas(data, options, slot.width, height, slot.offset, canvasContainer, progressContainer)
     }
