@@ -7,12 +7,13 @@ async function watchProgress(response: Response, progressCallback: (percentage: 
 
   // Abort the reader when the signal fires
   const onAbort = () => {
-    reader.cancel()
+    // Rejects if the abort has already put the stream into an error state
+    reader.cancel().catch(() => undefined)
   }
 
   if (signal) {
     if (signal.aborted) {
-      reader.cancel()
+      onAbort()
       return
     }
     signal.addEventListener('abort', onAbort, { once: true })
