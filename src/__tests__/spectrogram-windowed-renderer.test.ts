@@ -74,7 +74,7 @@ function setupWindowedRenderer(
 }
 
 describe('createSpectrogramWindowedRenderer', () => {
-  it('debounces scheduleWindowedRender and forwards rejections to onError', async () => {
+  it('renders once for a run of scheduleWindowedRender calls and forwards rejections to onError', async () => {
     const err = new Error('render failed')
     const env = setupWindowedRenderer()
     ;(env.segmentManager!.renderVisibleWindow as jest.Mock).mockRejectedValueOnce(err)
@@ -82,15 +82,19 @@ describe('createSpectrogramWindowedRenderer', () => {
     env.renderer.scheduleWindowedRender()
     env.renderer.scheduleWindowedRender()
 
-    expect(env.timers).toHaveLength(2)
+    // Not put off by the second call: playback on a 120 Hz display makes one every 8 ms
+    expect(env.timers).toHaveLength(1)
     expect(env.timers[0].ms).toBe(16)
-    expect(env.timers[0].cancel).toHaveBeenCalledTimes(1)
+    expect(env.timers[0].cancel).not.toHaveBeenCalled()
 
-    env.timers[1].fn()
+    env.timers[0].fn()
     await Promise.resolve()
     await Promise.resolve()
     expect(env.segmentManager!.renderVisibleWindow).toHaveBeenCalledTimes(1)
     expect(env.onError).toHaveBeenCalledWith(err)
+
+    env.renderer.scheduleWindowedRender()
+    expect(env.timers).toHaveLength(2)
   })
 
   it('debounces scheduleQualityUpdate and forwards rejections to onError', async () => {
@@ -138,21 +142,21 @@ describe('createSpectrogramWindowedRenderer', () => {
     segments.set('0', {})
     env.renderer.handleWindowedRedraw()
     expect(env.segmentManager!.updateSegmentPositions).not.toHaveBeenCalled()
-    expect(env.timers.map((t) => t.ms)).toEqual([16, 16])
+    expect(env.timers.map((t) => t.ms)).toEqual([16])
 
     // Zoom changed, updateSegmentPositions returns false -> no 500ms timer
     env.setPxPerSec(150)
     ;(env.segmentManager!.updateSegmentPositions as jest.Mock).mockReturnValueOnce(false)
     env.renderer.handleWindowedRedraw()
     expect(env.segmentManager!.updateSegmentPositions).toHaveBeenCalledWith(100, 150)
-    expect(env.timers.map((t) => t.ms)).toEqual([16, 16, 16])
+    expect(env.timers.map((t) => t.ms)).toEqual([16])
 
-    // Zoom changed, updateSegmentPositions returns true -> schedules 500ms quality update + 16ms render
+    // Zoom changed, updateSegmentPositions returns true -> schedules 500ms quality update
     env.setPxPerSec(200)
     ;(env.segmentManager!.updateSegmentPositions as jest.Mock).mockReturnValueOnce(true)
     env.renderer.handleWindowedRedraw()
     expect(env.segmentManager!.updateSegmentPositions).toHaveBeenCalledWith(150, 200)
-    expect(env.timers.slice(-2).map((t) => t.ms)).toEqual([500, 16])
+    expect(env.timers.map((t) => t.ms)).toEqual([16, 500])
   })
 
   it('initializes height, resets segments, draws labels when enabled, and emits ready on startWindowedRender', () => {

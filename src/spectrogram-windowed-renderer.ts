@@ -38,7 +38,9 @@ export function createSpectrogramWindowedRenderer(deps: SpectrogramWindowedRende
   let renderedChannels = 1
 
   function scheduleWindowedRender(): void {
-    cancelWindowedRenderTimer?.()
+    // Leave a pending render alone: put off by every call, it would never run during playback on a
+    // display whose frames come faster than the timer
+    if (cancelWindowedRenderTimer) return
     cancelWindowedRenderTimer = deps.setTimer(() => {
       cancelWindowedRenderTimer = null
       // Fire-and-forget from a timer callback: catch rejections here so they surface
