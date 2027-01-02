@@ -19,7 +19,7 @@ export type EnvelopePoint = {
 export type EnvelopePluginOptions = {
   points?: EnvelopePoint[]
   volume?: number
-  lineWidth?: string
+  lineWidth?: string | number
   lineColor?: string
   dragLine?: boolean
   dragPointSize?: number

@@ -203,6 +203,19 @@ describe('EnvelopePlugin initialization and options', () => {
     expect(circle.getAttribute('rx')).toBe('0')
   })
 
+  it.each([
+    [4, '4'],
+    ['2px', '2px'],
+  ])('draws the line with lineWidth %j', (lineWidth, strokeWidth) => {
+    const ws = createWaveSurfer(10)
+    const plugin = EnvelopePlugin.create({ lineWidth })
+    plugin._init(ws as any)
+    ws.emit('decode', 10)
+
+    const line = ws.getWrapper().querySelector('polyline') as SVGPolylineElement
+    expect(line.getAttribute('stroke-width')).toBe(strokeWidth)
+  })
+
   it('draws points at nearly the same time in the order of the list', () => {
     const ws = createWaveSurfer(10)
     const plugin = EnvelopePlugin.create({ points: [] })
