@@ -1187,14 +1187,17 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
       regions.forEach((region) => region._setTotalDuration(duration))
       syncAfterResize()
     }
-    // setOptions({ duration }) redraws the waveform without a 'ready' event. Other redraws
-    // (zoom, resize, other options) keep the duration, and the regions are left alone
+    // setOptions can change the duration or replace the peaks with a different
+    // number of channels without a 'ready' event. Zoom and resize keep both.
     let lastDuration = ctx.wavesurfer.getDuration()
+    let lastChannelCount = ctx.wavesurfer.getDecodedData()?.numberOfChannels
     ctx.scope.add(
       ctx.wavesurfer.on('redraw', () => {
         const duration = ctx.wavesurfer.getDuration()
-        if (!duration || duration === lastDuration) return
+        const channelCount = ctx.wavesurfer.getDecodedData()?.numberOfChannels
+        if (!duration || (duration === lastDuration && channelCount === lastChannelCount)) return
         lastDuration = duration
+        lastChannelCount = channelCount
         updateDuration()
       }),
     )

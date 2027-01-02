@@ -191,6 +191,27 @@ describe('RegionsPlugin', () => {
     expect(region.element?.parentElement).toBeNull()
   })
 
+  test('repositions channel regions when new peaks change the channel count but keep the duration', () => {
+    const wavesurfer = createWaveSurfer(10)
+    wavesurfer.getDecodedData.mockReturnValue({ numberOfChannels: 2 })
+    const plugin = RegionsPlugin.create()
+    plugin._init(wavesurfer as any)
+    const region = plugin.addRegion({ start: 1, end: 2, channelIdx: 1 })
+    expect(region.element?.style.top).toBe('50%')
+    expect(region.element?.style.height).toBe('50%')
+
+    wavesurfer.getDecodedData.mockReturnValue({ numberOfChannels: 1 })
+    wavesurfer.emit('redraw')
+    expect(region.element?.style.top).toBe('0%')
+    expect(region.element?.style.height).toBe('100%')
+
+    wavesurfer.getDecodedData.mockReturnValue({ numberOfChannels: 4 })
+    wavesurfer.emit('redraw')
+    expect(region.element?.style.top).toBe('25%')
+    expect(region.element?.style.height).toBe('25%')
+    plugin.destroy()
+  })
+
   test('moves the regions when a redraw comes with a new duration', () => {
     const wavesurfer = createWaveSurfer(10)
     const plugin = RegionsPlugin.create()
