@@ -1205,4 +1205,63 @@ describe('SpectrogramPlugin with the splitChannels option of the waveform', () =
     await flush()
     expect(posted()).toHaveLength(2)
   })
+
+  it('discards a pending quality redraw when switching to split channels', async () => {
+    const waveformOptions: { minPxPerSec: number; splitChannels?: object[] } = { minPxPerSec: 100 }
+    const stereo = { ...createFakeAudioBuffer(new Float32Array(20 * 8000)), numberOfChannels: 2 } as AudioBuffer
+    const h = createPlugin({ rendering: 'windowed', height: 100 }, { buffer: stereo, waveformOptions })
+    await firstDraw()
+
+    // Scroll to a new segment at the new zoom before the quality update runs.
+    waveformOptions.minPxPerSec = 300
+    h.emitter.emit('redraw')
+    h.element.parentElement!.scrollLeft = 3600
+    h.emitter.emit('scroll')
+    nextFrame()
+    respond()
+    await flush()
+
+    let finishBitmap!: () => void
+    createImageBitmapMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBitmap = () => resolve({ close: jest.fn() })
+        }),
+    )
+    jest.advanceTimersByTime(500)
+
+    waveformOptions.splitChannels = [{}, {}]
+    h.emitter.emit('redraw')
+    nextFrame()
+    respond(lastPosted(), [...makeFrequencies(), ...makeFrequencies()])
+    await flush()
+    finishBitmap()
+    await flush()
+
+    expect(Array.from(h.element.querySelectorAll('canvas'), (canvas) => canvas.height)).toEqual([200])
+  })
+
+  it('follows a change of the option in windowed mode', async () => {
+    const waveformOptions: { splitChannels?: object[] } = {}
+    const stereo = { ...makeBuffer(), numberOfChannels: 2 } as AudioBuffer
+    const h = createPlugin({ rendering: 'windowed', height: 100, labels: true }, { buffer: stereo, waveformOptions })
+    const labels = h.element.querySelector('[part="spec-labels"]') as HTMLCanvasElement
+    const redraw = async () => {
+      h.emitter.emit('redraw')
+      jest.advanceTimersByTime(16)
+      respond(
+        lastPosted(),
+        lastPosted().options.splitChannels ? [...makeFrequencies(), ...makeFrequencies()] : makeFrequencies(),
+      )
+      await flush()
+      return [h.element.style.height, labels.height, ...posted().map((r) => r.options.splitChannels)]
+    }
+
+    expect(await redraw()).toEqual(['100px', 100, false])
+    waveformOptions.splitChannels = [{}, {}]
+    expect(await redraw()).toEqual(['200px', 200, false, true])
+    expect(await redraw()).toEqual(['200px', 200, false, true])
+    waveformOptions.splitChannels = undefined
+    expect(await redraw()).toEqual(['100px', 100, false, true, false])
+  })
 })

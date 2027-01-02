@@ -34,6 +34,8 @@ export function createSpectrogramWindowedRenderer(deps: SpectrogramWindowedRende
   let cancelWindowedRenderTimer: (() => void) | null = null
   let cancelQualityUpdateTimer: (() => void) | null = null
   let lastWindowedPxPerSec = 0
+  let audioChannels = 1
+  let renderedChannels = 1
 
   function scheduleWindowedRender(): void {
     cancelWindowedRenderTimer?.()
@@ -58,6 +60,9 @@ export function createSpectrogramWindowedRenderer(deps: SpectrogramWindowedRende
     const newPxPerSec = deps.getWindowedPixelsPerSecond()
     lastWindowedPxPerSec = newPxPerSec
 
+    // The waveform's splitChannels option can change between redraws.
+    if (getChannels() !== renderedChannels) resetChannels()
+
     // Only update canvas positions if zoom changed, keeping cached frequency data.
     if (oldPxPerSec !== newPxPerSec && deps.segmentManager && deps.segmentManager.segments.size > 0) {
       const shouldRefreshQuality = deps.segmentManager.updateSegmentPositions(oldPxPerSec, newPxPerSec)
@@ -67,17 +72,26 @@ export function createSpectrogramWindowedRenderer(deps: SpectrogramWindowedRende
     scheduleWindowedRender()
   }
 
-  function startWindowedRender(audioData: AudioBuffer): void {
-    deps.onAudioBuffer(audioData)
+  function getChannels(): number {
+    return deps.getSplitChannels() ? audioChannels : 1
+  }
 
-    const channels = deps.getSplitChannels() ? audioData.numberOfChannels : 1
-    deps.wrapper.style.height = deps.getHeight() * channels + 'px'
+  function resetChannels(): void {
+    renderedChannels = getChannels()
+    deps.wrapper.style.height = deps.getHeight() * renderedChannels + 'px'
 
     deps.segmentManager?.reset()
 
     if (deps.getHasLabels()) {
-      deps.loadLabels(channels)
+      deps.loadLabels(renderedChannels)
     }
+  }
+
+  function startWindowedRender(audioData: AudioBuffer): void {
+    deps.onAudioBuffer(audioData)
+
+    audioChannels = audioData.numberOfChannels
+    resetChannels()
 
     scheduleWindowedRender()
     deps.emitReady()

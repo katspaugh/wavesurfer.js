@@ -468,10 +468,15 @@ export class SegmentManager {
       (segment) => segment.startTime < visibleEndTime && segment.endTime > visibleStartTime,
     )
 
+    const { generation } = this
     for (const segment of visibleSegments) {
       if (segment.canvas) {
         await this.deps.renderSegment(segment)
         if (this.deps.isDisposed()) return
+        if (generation !== this.generation) {
+          segment.canvas.remove()
+          return
+        }
       }
     }
 
