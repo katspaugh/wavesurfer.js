@@ -2,13 +2,13 @@ import TimelinePlugin from '../plugins/timeline.js'
 import { signal } from '../reactive/store.js'
 import { createEmitter } from './helpers/create-emitter.js'
 
-const createWaveSurfer = (duration = 1, scrollWidth = 100) => {
+const createWaveSurfer = (duration = 1, waveformWidth = 100) => {
   const emitter = createEmitter()
   const durationSignal = signal(duration)
   const visibleRangeSignal = signal({ startTime: 0, endTime: duration })
   const wrapper = document.createElement('div')
 
-  Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, value: scrollWidth })
+  Object.defineProperty(wrapper, 'clientWidth', { configurable: true, value: waveformWidth })
   document.body.appendChild(wrapper)
 
   return {
@@ -16,7 +16,7 @@ const createWaveSurfer = (duration = 1, scrollWidth = 100) => {
     getDuration: jest.fn(() => duration),
     getScroll: jest.fn(() => 0),
     getState: jest.fn(() => ({ duration: durationSignal })),
-    getWidth: jest.fn(() => scrollWidth * 2),
+    getWidth: jest.fn(() => waveformWidth * 2),
     getWrapper: jest.fn(() => wrapper),
     getRenderer: jest.fn(() => ({
       getVisibleRange: jest.fn(() => visibleRangeSignal),
@@ -69,6 +69,21 @@ describe('TimelinePlugin', () => {
     wavesurfer.emit('redraw')
     expect(wavesurfer.getWrapper().querySelectorAll('[part^="timeline-notch"]')).toHaveLength(3)
     expect(onReady).toHaveBeenCalledTimes(1)
+  })
+
+  test('places the notches by the waveform width when a region label sticks out past its end', () => {
+    const wavesurfer = createWaveSurfer(10, 500)
+    const wrapper = wavesurfer.getWrapper()
+    Object.defineProperty(wrapper, 'scrollWidth', { configurable: true, value: 540 })
+    const plugin = TimelinePlugin.create({ timeInterval: 5 })
+
+    plugin._init(wavesurfer as any)
+
+    const lefts = Array.from(wrapper.querySelectorAll<HTMLElement>('[part^="timeline-notch"]')).map(
+      (el) => el.style.left,
+    )
+    expect(lefts).toEqual(['0px', '250px'])
+    plugin.destroy()
   })
 
   test('default labels carry rounded seconds into the next minute', () => {
@@ -314,7 +329,7 @@ describe('TimelinePlugin', () => {
       .querySelector<HTMLElement>('[part^="timeline-notch"][style*="left: 50px"]')
     expect(notchAt0).not.toBeNull()
     expect(notchAt50).not.toBeNull()
-    // Both start out visible: getScroll()=0, getWidth()=200 (scrollWidth * 2).
+    // Both start out visible: getScroll()=0, getWidth()=200 (waveformWidth * 2).
     expect(notchAt0?.isConnected).toBe(true)
     expect(notchAt50?.isConnected).toBe(true)
 
@@ -423,7 +438,7 @@ describe('TimelinePlugin', () => {
     // check already used getScroll() + getWidth() for this reason; the
     // scroll-driven effect must compute the SAME window, not fall back to an
     // unpadded bounds value (as the legacy 'scroll' event used to report).
-    // duration=20, scrollWidth=200 => pxPerSec=10, so integer notch indices
+    // duration=20, waveformWidth=200 => pxPerSec=10, so integer notch indices
     // land on exact, drift-free pixel offsets (i * 10) -- unlike a fractional
     // timeInterval, which would accumulate floating-point error across the
     // repeated `i += timeInterval` loop and make an exact "left: 150px"

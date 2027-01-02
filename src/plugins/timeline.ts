@@ -232,7 +232,8 @@ const TimelinePlugin = definePlugin<TimelinePluginOptions, TimelinePluginEvents,
       if (duration === Infinity) return
 
       notchElements.length = 0
-      const pxPerSec = (ctx.wavesurfer.getWrapper().scrollWidth || timelineWrapper.scrollWidth) / duration
+      // clientWidth, because scrollWidth also counts plugin content, such as region labels, that sticks out past the end
+      const pxPerSec = (ctx.wavesurfer.getWrapper().clientWidth || timelineWrapper.scrollWidth) / duration
       const timeInterval = opts.timeInterval ?? defaultTimeInterval(pxPerSec)
       const primaryLabelSpacing = opts.primaryLabelSpacing
       const secondaryLabelSpacing = opts.secondaryLabelSpacing
