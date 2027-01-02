@@ -68,6 +68,18 @@ describe('Renderer', () => {
     jest.clearAllMocks()
   })
 
+  test('setOptions places the cursor for its new width', () => {
+    const cursor = renderer.getWrapper().querySelector<HTMLElement>('.cursor')!
+    renderer.setOptions({ container, cursorWidth: 2 })
+    renderer.render(createAudioBuffer([[0, 0.5, 1]]))
+    renderer.renderProgress(0.5)
+    expect(cursor.style.transform).toBe('translateX(-1px)')
+
+    renderer.setOptions({ container, cursorWidth: 20 })
+    expect(cursor.style.width).toBe('20px')
+    expect(cursor.style.transform).toBe('translateX(-10px)')
+  })
+
   test('parentFromOptionsContainer accepts an element from another realm (e.g. an iframe)', () => {
     const foreign = {
       nodeType: 1,
