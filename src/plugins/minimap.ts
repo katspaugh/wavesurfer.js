@@ -59,7 +59,6 @@ export type MinimapPluginEvents = BasePluginEvents & {
 // forwarded: the forwarders are always removed before the nested instance
 // is destroyed (see destroyMinimap), and the plugin emits its own 'destroy'.
 const FORWARDED_MINI_EVENTS: Array<keyof MinimapPluginEvents & string> = [
-  'audioprocess',
   'dblclick',
   'decode',
   'dragend',
@@ -68,9 +67,12 @@ const FORWARDED_MINI_EVENTS: Array<keyof MinimapPluginEvents & string> = [
   'init',
   'redraw',
   'redrawcomplete',
-  'seeking',
   'timeupdate',
 ]
+
+// The nested mini wavesurfer has no media of its own, so it never plays or
+// seeks: these events come from the main wavesurfer.
+const FORWARDED_MAIN_EVENTS: Array<keyof MinimapPluginEvents & string> = ['audioprocess', 'seeking']
 
 const seeksOnDragEnd = (dragToSeek: WaveSurferOptions['dragToSeek']) =>
   !!dragToSeek && typeof dragToSeek === 'object' && !!dragToSeek.seekOnDragEnd
@@ -327,6 +329,13 @@ const MinimapPlugin = definePlugin<MinimapPluginOptions, MinimapPluginEvents, ob
     // inside `destroyMinimap()` is a no-op here — only `mini?.destroy()`
     // and the timeout clear actually do anything.
     ctx.scope.add(() => destroyMinimap())
+
+    bridgeEvents<MinimapPluginEvents>(
+      ctx.scope,
+      ctx.wavesurfer,
+      { emit: ctx.emit as (event: never, ...args: never[]) => void },
+      FORWARDED_MAIN_EVENTS,
+    )
 
     ctx.scope.add(
       ctx.wavesurfer.on('decode', () => {

@@ -587,7 +587,6 @@ describe('MinimapPlugin', () => {
 
     test.each([
       ['timeupdate', [3]],
-      ['seeking', [4]],
       ['dblclick', [0.1, 0.2]],
     ])('forwards %s from the nested wavesurfer', async (event, args) => {
       const { plugin, miniWaveSurfer } = await createInitializedMinimap()
@@ -597,6 +596,23 @@ describe('MinimapPlugin', () => {
       miniWaveSurfer.emit(event, ...args)
 
       expect(listener).toHaveBeenCalledWith(...args)
+    })
+
+    // The nested wavesurfer has no media, so it never plays or seeks
+    test.each(['audioprocess', 'seeking'] as const)('forwards %s from the main wavesurfer', async (event) => {
+      const { plugin, mainWaveSurfer } = await createInitializedMinimap()
+      const listener = jest.fn()
+      plugin.on(event, listener)
+
+      mainWaveSurfer.emit(event, 4)
+
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(listener).toHaveBeenCalledWith(4)
+
+      plugin.destroy()
+      mainWaveSurfer.emit(event, 5)
+
+      expect(listener).toHaveBeenCalledTimes(1)
     })
   })
 
