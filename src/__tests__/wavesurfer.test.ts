@@ -1797,6 +1797,39 @@ describe('dragToSeek: { seekOnDragEnd: true }', () => {
     expect(setTime.mock.calls).toEqual([[20], [30]])
   })
 
+  test.each([true, { debounceTime: 1000 }])(
+    'dragToSeek: %j seeks once when a drag ends within the debounce window',
+    (dragToSeek) => {
+      const { ws, setTime, drag } = createDragged(dragToSeek, false)
+      const timeOnDragEnd: number[] = []
+      ws.on('dragend', () => timeOnDragEnd.push(ws.getCurrentTime()))
+
+      drag('start', 0.1)
+      drag('move', 0.2)
+      drag('move', 0.3)
+      expect(setTime).not.toHaveBeenCalled()
+
+      drag('end', 0.3)
+      jest.advanceTimersByTime(1000)
+      expect(setTime.mock.calls).toEqual([[30]])
+      expect(timeOnDragEnd).toEqual([30])
+    },
+  )
+
+  test('a drag end does not seek again after the debounce', () => {
+    const { setTime, drag } = createDragged(true, false)
+
+    drag('start', 0.1)
+    drag('move', 0.3)
+    jest.advanceTimersByTime(200)
+    expect(setTime.mock.calls).toEqual([[30]])
+
+    setTime.mockClear()
+    drag('end', 0.3)
+    jest.advanceTimersByTime(200)
+    expect(setTime).not.toHaveBeenCalled()
+  })
+
   test('getState().duration follows a second load of peaks and a new duration option', async () => {
     const ws = WaveSurfer.create({ container: document.createElement('div') })
     const { duration } = ws.getState()

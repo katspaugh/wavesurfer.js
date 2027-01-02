@@ -709,6 +709,20 @@ describe('MinimapPlugin', () => {
       expect(seeksOnDragEnd).toEqual([1])
     })
 
+    test('a drag that ends within the debounce window seeks once, before dragend', async () => {
+      const { plugin, miniWaveSurfer, mainWaveSurfer } = await initWith(true)
+      const seeksOnDragEnd: number[] = []
+      plugin.on('dragend', () => seeksOnDragEnd.push(mainWaveSurfer.seekTo.mock.calls.length))
+
+      miniWaveSurfer.emit('drag', 0.2)
+      miniWaveSurfer.emit('drag', 0.3)
+      miniWaveSurfer.emit('dragend', 0.3)
+      jest.advanceTimersByTime(500)
+
+      expect(mainWaveSurfer.seekTo.mock.calls).toEqual([[0.3]])
+      expect(seeksOnDragEnd).toEqual([1])
+    })
+
     test('does not seek again on dragend without seekOnDragEnd', async () => {
       const { miniWaveSurfer, mainWaveSurfer } = await initWith(true, true)
 

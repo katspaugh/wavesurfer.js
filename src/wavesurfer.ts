@@ -506,6 +506,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     // Drag
     {
       let cancelDebounce: (() => void) | undefined
+      let debouncedSeek: (() => void) | undefined
       const unsubscribeDrag = this.renderer.dragEventsSignal.subscribe((dragEvent) => {
         if (!dragEvent) return
         const { relativeX } = dragEvent
@@ -520,6 +521,9 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
             this.isDragSeekPending = false
             this.seekTo(relativeX)
           }
+          // Nothing is left to debounce, and a play() on release would start at the old position
+          cancelDebounce?.()
+          debouncedSeek?.()
           this.emit('dragend', relativeX)
           return
         }
@@ -532,6 +536,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
 
         // Set the audio position with a debounce
         cancelDebounce?.()
+        debouncedSeek = undefined
         let debounceTime = 0
 
         const dragToSeek = this.options.dragToSeek as WaveSurferOptions['dragToSeek']
@@ -546,9 +551,11 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
         if (dragToSeek && typeof dragToSeek === 'object' && dragToSeek.seekOnDragEnd) {
           this.isDragSeekPending = true
         } else {
-          cancelDebounce = this.scope.timeout(() => {
+          debouncedSeek = () => {
+            debouncedSeek = undefined
             this.seekTo(relativeX)
-          }, debounceTime)
+          }
+          cancelDebounce = this.scope.timeout(debouncedSeek, debounceTime)
         }
 
         this.emit('interaction', relativeX * this.getDuration())
