@@ -232,6 +232,18 @@ export class SegmentManager {
     return (visibleStartTime + visibleEndTime) / 2
   }
 
+  /**
+   * The scale the segments are placed at. Filling the container, the recording is drawn across the
+   * container's width (stretched to it, where it is narrower), so that is the scale.
+   */
+  private getDrawnPxPerSec(pixelsPerSec: number): number {
+    const duration = this.deps.getBufferDuration()
+    const containerWidth = this.deps.getWidth()
+    const fillsContainer =
+      duration && duration <= FILL_CONTAINER_MAX_DURATION_SECONDS && duration * pixelsPerSec <= containerWidth
+    return fillsContainer ? containerWidth / duration : pixelsPerSec
+  }
+
   /** Generate (and render) segments covering any part of [startTime, endTime) not already loaded. */
   async generateSegments(startTime: number, endTime: number): Promise<void> {
     const totalAudioDuration = this.deps.getBufferDuration()
@@ -261,15 +273,6 @@ export class SegmentManager {
       // For long audio viewport rendering, use a fixed pixel-width windowing approach
       segmentDuration = VIEWPORT_SEGMENT_PIXEL_WIDTH / pixelsPerSec
     }
-
-    // Where a segment goes is where its own time range lies on the waveform. Filling the
-    // container, the recording is drawn across the container's width (stretched to it, where it
-    // is narrower), so that is the scale. A segment is not always the whole recording even then:
-    // the container is as wide as the recording whenever it scrolls, so a recording of a minute
-    // or less that scrolls also fills it, and its segments are the parts in view. Drawing each
-    // across the whole container stretched a few seconds over all of it, every such segment on
-    // top of the one before.
-    const drawnPxPerSec = shouldFillContainer ? containerWidth / totalAudioDuration : pixelsPerSec
 
     // Check coverage first to avoid duplicate work
     const uncoveredRanges = this.findUncoveredTimeRanges(startTime, endTime)
@@ -327,6 +330,13 @@ export class SegmentManager {
         }
 
         if (frequencies && frequencies.length > 0) {
+          // Where a segment goes is where its own time range lies on the waveform, at the zoom of
+          // now, not the one before the await. A segment is not always the whole recording even
+          // where that fills the container: the container is as wide as the recording whenever it
+          // scrolls, so a recording of a minute or less that scrolls also fills it, and its
+          // segments are the parts in view. Drawing each across the whole container stretched a
+          // few seconds over all of it, every such segment on top of the one before.
+          const drawnPxPerSec = this.getDrawnPxPerSec(this.deps.getPixelsPerSecond())
           const segment: FrequencySegment = {
             startTime: segmentStart,
             endTime: segmentEnd,
@@ -379,6 +389,9 @@ export class SegmentManager {
       const scrollLeft = this.deps.getScrollLeft()
       const viewportWidth = this.deps.getViewportWidth()
 
+      // The container may have been resized, or the zoom changed while a segment was being drawn
+      this.updateSegmentPositions(pixelsPerSec, pixelsPerSec)
+
       const visibleStartTime = scrollLeft / pixelsPerSec
       const visibleEndTime = (scrollLeft + viewportWidth) / pixelsPerSec
 
@@ -427,9 +440,10 @@ export class SegmentManager {
 
   /** Re-position (and, on a large enough zoom change, schedule a re-render of) segments after a zoom change. */
   updateSegmentPositions(oldPxPerSec: number, newPxPerSec: number): boolean {
+    const drawnPxPerSec = this.getDrawnPxPerSec(newPxPerSec)
     for (const segment of this.segments.values()) {
-      segment.startPixel = segment.startTime * newPxPerSec
-      segment.endPixel = segment.endTime * newPxPerSec
+      segment.startPixel = segment.startTime * drawnPxPerSec
+      segment.endPixel = segment.endTime * drawnPxPerSec
       if (segment.canvas) {
         const segmentWidth = segment.endPixel - segment.startPixel
         segment.canvas.style.left = `${segment.startPixel}px`

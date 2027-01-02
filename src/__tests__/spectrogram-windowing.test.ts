@@ -980,6 +980,66 @@ describe('SegmentManager zoom changes', () => {
   })
 })
 
+describe('SegmentManager keeps the segments in line with the waveform', () => {
+  const makeManager = (overrides: Partial<SegmentManagerDeps>) =>
+    new SegmentManager(
+      makeDeps({
+        renderSegment: async (segment) => {
+          segment.canvas = makeCanvas()
+        },
+        ...overrides,
+      }),
+    )
+  const position = (manager: SegmentManager) => {
+    const [segment] = manager.segments.values()
+    return [segment.canvas?.style.left, segment.canvas?.style.width]
+  }
+
+  it('when a recording that fits the container is zoomed and still fits', async () => {
+    let pixelsPerSecond = 20
+    const manager = makeManager({ getBufferDuration: () => 20, getPixelsPerSecond: () => pixelsPerSecond })
+    await manager.renderVisibleWindow()
+
+    pixelsPerSecond = 30
+    manager.updateSegmentPositions(20, 30)
+    expect(position(manager)).toEqual(['0px', '1000px'])
+  })
+
+  it('when the container of a recording that fits is resized', async () => {
+    let width = 1000
+    const manager = makeManager({
+      getBufferDuration: () => 20,
+      getPixelsPerSecond: () => 20,
+      getWidth: () => width,
+      getViewportWidth: () => width,
+    })
+    await manager.renderVisibleWindow()
+
+    width = 600
+    await manager.renderVisibleWindow()
+    expect(position(manager)).toEqual(['0px', '600px'])
+  })
+
+  it('when the zoom changes while a segment is computed', async () => {
+    let pixelsPerSecond = 100
+    let finish!: (frequencies: Uint8Array[][]) => void
+    const manager = makeManager({
+      getPixelsPerSecond: () => pixelsPerSecond,
+      computeSegmentFrequencies: () => new Promise((resolve) => (finish = resolve)),
+    })
+    // As the progressive loader does, without a render of the visible window
+    const loading = manager.generateSegments(30, 60)
+
+    pixelsPerSecond = 150
+    manager.updateSegmentPositions(100, 150)
+    finish([[new Uint8Array([1, 2, 3])]])
+    await loading
+
+    const [segment] = manager.segments.values()
+    expect([segment.startPixel, segment.endPixel]).toEqual([4500, 9000])
+  })
+})
+
 describe('SegmentManager with a short recording that scrolls', () => {
   // A recording of under a minute, so drawn at the container's scale, but at 344 px/s it is
   // 13583 px wide, the container is as wide, and it scrolls through a 711 px viewport
