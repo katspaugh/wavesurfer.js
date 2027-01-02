@@ -197,6 +197,44 @@ describe('HoverPlugin', () => {
     expect(label.style.transform).toBe('')
   })
 
+  test('includes the line width when checking room on the right', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createZoomedWaveSurfer(container)
+    HoverPlugin.create({ lineWidth: '12px' })._init(wavesurfer as any)
+    const label = getLabel(container)
+
+    // A 12px line and a 40px label fit exactly at 148px in the 200px viewport.
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 148 }))
+    expect(label.style.transform).toBe('')
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 149 }))
+    expect(label.style.transform).toBe('translateX(-52px)')
+  })
+
+  test('honors labelPreferLeft when the label fits exactly on the left', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createZoomedWaveSurfer(container)
+    wavesurfer.getWidth.mockReturnValue(60)
+    HoverPlugin.create({ labelPreferLeft: true })._init(wavesurfer as any)
+    const label = getLabel(container)
+
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 40 }))
+    expect(label.style.transform).toBe('translateX(-41px)')
+  })
+
+  test('uses the side with more room when neither side fits', () => {
+    const container = document.createElement('div')
+    const { wavesurfer } = createZoomedWaveSurfer(container)
+    wavesurfer.getWidth.mockReturnValue(80)
+    HoverPlugin.create({ lineWidth: 12 })._init(wavesurfer as any)
+    const label = getLabel(container)
+
+    // With 29px on the left and 39px on the right, flipping would hide more of the label.
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 29 }))
+    expect(label.style.transform).toBe('')
+    container.dispatchEvent(new MouseEvent('pointermove', { clientX: 39 }))
+    expect(label.style.transform).toBe('translateX(-52px)')
+  })
+
   test('keeps the label visible when the waveform scrolls under a still pointer', () => {
     const container = document.createElement('div')
     const { wavesurfer, scrollTo } = createZoomedWaveSurfer(container)
