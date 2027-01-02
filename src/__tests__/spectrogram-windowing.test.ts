@@ -619,6 +619,16 @@ describe('getScrollLeft / getViewportWidth', () => {
     expect(getViewportWidth(wrapper)).toBe(640)
   })
 
+  it('getViewportWidth counts all of a waveform about as wide as the window', () => {
+    // Not scrolling, so as wide as its parent, in the 1024 px window of jsdom
+    const parent = document.createElement('div')
+    const wrapper = parent.appendChild(document.createElement('div'))
+    for (const element of [parent, wrapper]) {
+      Object.defineProperty(element, 'offsetWidth', { value: 1000, configurable: true })
+    }
+    expect(getViewportWidth(wrapper)).toBe(1000)
+  })
+
   it('getViewportWidth falls back to a default when nothing is measurable', () => {
     const wrapper = document.createElement('div')
     expect(getViewportWidth(wrapper)).toBeGreaterThan(0)
