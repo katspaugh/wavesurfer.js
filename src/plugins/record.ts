@@ -848,7 +848,8 @@ const Defined = definePlugin<RecordPluginOptions, RecordPluginEvents, RecordPlug
  * - The options defaults, the static getAvailableAudioDevices().
  */
 class RecordPlugin extends Defined {
-  private recordEndListeners = new Set<RecordEndListener>()
+  /** The function the emitter holds (a wrapper for `once`) -> the listener it was subscribed with */
+  private recordEndListeners = new Map<RecordEndListener, RecordEndListener>()
 
   /** Create an instance of the Record plugin */
   constructor(options?: RecordPluginOptions) {
@@ -864,7 +865,7 @@ class RecordPlugin extends Defined {
     super(pluginOptions)
     hosts.set(pluginOptions, {
       onRecordEnd: (listener) => this.on('record-end', listener),
-      recordEndListeners: () => [...this.recordEndListeners],
+      recordEndListeners: () => [...this.recordEndListeners.keys()],
     })
     super.onInit()
   }
@@ -909,7 +910,7 @@ class RecordPlugin extends Defined {
           recordEndListener(blob)
         }
       : recordEndListener
-    this.recordEndListeners.add(registered)
+    this.recordEndListeners.set(registered, recordEndListener)
     super.on('record-end', registered)
     return () => this.un('record-end', registered)
   }
@@ -918,8 +919,14 @@ class RecordPlugin extends Defined {
     event: EventName,
     listener: (...args: RecordPluginEvents[EventName]) => void,
   ): void {
-    super.un(event, listener)
-    if (event === 'record-end') this.recordEndListeners.delete(listener as unknown as RecordEndListener)
+    if (event !== 'record-end') return super.un(event, listener)
+    const recordEndListener = listener as unknown as RecordEndListener
+    this.recordEndListeners.forEach((original, registered) => {
+      if (registered === recordEndListener || original === recordEndListener) {
+        this.recordEndListeners.delete(registered)
+        super.un('record-end', registered)
+      }
+    })
   }
 
   public unAll(): void {

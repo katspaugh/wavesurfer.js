@@ -681,6 +681,23 @@ describe('RecordPlugin destroy-time record-end delivery (realistic async onstop)
     plugin.destroy()
   })
 
+  it.each(['stopRecording', 'destroy'] as const)('un removes a once record-end listener before %s()', async (end) => {
+    const plugin = RecordPlugin.create()
+    const removed = jest.fn()
+    const kept = jest.fn()
+    plugin.once('record-end', removed)
+    plugin.once('record-end', kept)
+    await plugin.startRecording()
+
+    plugin.un('record-end', removed)
+    plugin[end]()
+    await flushMicrotasks()
+
+    expect(removed).not.toHaveBeenCalled()
+    expect(kept).toHaveBeenCalledTimes(1)
+    plugin.destroy()
+  })
+
   it('redelivers the final blob only to record-end listeners still subscribed at destroy (on, once, un)', async () => {
     const plugin = RecordPlugin.create()
     const kept = jest.fn()
