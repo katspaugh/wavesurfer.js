@@ -309,6 +309,40 @@ describe('applySparseFilterBank', () => {
       expect(Array.from(mapped).every(Number.isFinite)).toBe(true)
     }
   })
+
+  it.each(SCALES)('shows a tone in every bin on the row closest to it on the %s scale', (scale) => {
+    const bins = 256
+    const filterBank = createSparseFilterBankForScale(scale, bins, bins * 2, 44100)!
+    const centers = filterBank.map(({ lo, weightHi }) => lo + weightHi)
+    for (let bin = 0; bin < bins; bin++) {
+      const spectrum = new Float32Array(bins)
+      spectrum[bin] = 1
+      const mapped = applySparseFilterBank(spectrum, filterBank)
+      const level = Math.max(...mapped)
+      // A center between two bins shares the tone with both, but at least half of it stays
+      expect(level).toBeGreaterThan(0.49)
+      const distance = Math.abs(centers[mapped.indexOf(level)] - bin)
+      expect(distance).toBeCloseTo(Math.min(...centers.map((center) => Math.abs(center - bin))), 5)
+    }
+  })
+
+  it('does not make a tone suddenly louder where the rows get more than a bin apart', () => {
+    const levelBetweenRows = (distance: number) => {
+      const filterBank = Array.from({ length: 5 }, (_, i) => {
+        const center = 10 + (i - 1.5) * distance
+        const lo = Math.floor(center)
+        return { lo, weightLo: 1 - (center - lo), weightHi: center - lo, centerHz: center }
+      })
+      const spectrum = new Float32Array(20)
+      spectrum[10] = 1
+      return Math.max(...applySparseFilterBank(spectrum, filterBank))
+    }
+    expect(levelBetweenRows(1)).toBeCloseTo(0.5)
+    expect(levelBetweenRows(1.02)).toBeCloseTo(0.51)
+    expect(levelBetweenRows(1.5)).toBeCloseTo(0.75)
+    expect(levelBetweenRows(2)).toBeCloseTo(1)
+    expect(levelBetweenRows(3)).toBeCloseTo(1)
+  })
 })
 
 /**
