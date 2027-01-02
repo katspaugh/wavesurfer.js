@@ -723,6 +723,84 @@ describe('Renderer', () => {
     }
   })
 
+  describe('container resize', () => {
+    const OriginalRO = (global as any).ResizeObserver
+    let onResize: () => void
+    let localRenderer: Renderer
+
+    const setWidth = (width: number) => {
+      for (const element of [container, (localRenderer as any).scrollContainer]) {
+        Object.defineProperty(element, 'clientWidth', { configurable: true, value: width })
+      }
+      onResize()
+    }
+
+    const waitForResize = async () => {
+      jest.advanceTimersByTime(100)
+      await Promise.resolve()
+      await Promise.resolve()
+    }
+
+    const getDrawnWidth = () => {
+      const canvases = Array.from<HTMLElement>((localRenderer as any).canvasWrapper.querySelectorAll('canvas'))
+      return canvases.reduce((sum, canvas) => sum + parseFloat(canvas.style.width), 0)
+    }
+
+    beforeEach(async () => {
+      jest.useFakeTimers()
+      ;(global as any).ResizeObserver = class {
+        constructor(callback: () => void) {
+          onResize = callback
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+      localRenderer = new Renderer({ container, fillParent: true })
+      await localRenderer.render(createAudioBuffer([[0, 0.5, -0.5]]))
+      setWidth(500)
+      await waitForResize()
+    })
+
+    afterEach(() => {
+      localRenderer.destroy()
+      ;(global as any).ResizeObserver = OriginalRO
+      jest.useRealTimers()
+    })
+
+    it('draws the waveform when the container is shown after a render right after it was hidden', async () => {
+      expect(getDrawnWidth()).toBe(500)
+
+      setWidth(0)
+      await localRenderer.render(createAudioBuffer([[0, 0.2, -0.2]]))
+      await waitForResize()
+      expect(getDrawnWidth()).toBe(0)
+
+      setWidth(500)
+      await waitForResize()
+      expect(getDrawnWidth()).toBe(500)
+    })
+
+    it('fits the waveform when the container goes back to its previous width after a render', async () => {
+      setWidth(900)
+      await localRenderer.render(createAudioBuffer([[0, 0.2, -0.2]]))
+      await waitForResize()
+      expect(getDrawnWidth()).toBe(900)
+
+      setWidth(500)
+      await waitForResize()
+      expect(getDrawnWidth()).toBe(500)
+    })
+
+    it('does not draw the waveform again when the width stays the same', async () => {
+      const onRender = jest.fn()
+      localRenderer.renderEpoch.subscribe(onRender)
+      setWidth(500)
+      await waitForResize()
+      expect(onRender).not.toHaveBeenCalled()
+    })
+  })
+
   it('visibleRange is truthful right after render, with no scroll event dispatched', async () => {
     // Stub the scrollable metrics BEFORE render(), as real layout would
     // produce them -- unlike 'recomputes visibleRange...' above, which stubs

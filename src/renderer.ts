@@ -40,6 +40,8 @@ class Renderer {
   private isScrollable = signal(false)
   private audioData: AudioBuffer | null = null
   private lastContainerWidth = 0
+  // The width of the container at the last render
+  private renderedContainerWidth = 0
   private isDragging = false
   private lastProgress: number | undefined
   private dragClientX: number | null = null
@@ -198,7 +200,9 @@ class Renderer {
     this.scrollStream?.refresh()
     const width = this.parent.clientWidth
     this.calculateInlinePadding()
-    if (width === this.lastContainerWidth && this.options.height !== 'auto') return
+    // A render() soon after a resize cancels this method, so the waveform can be drawn for another width
+    const isDrawnToFit = !this.audioData || width === this.renderedContainerWidth
+    if (width === this.lastContainerWidth && isDrawnToFit && this.options.height !== 'auto') return
     this.lastContainerWidth = width
     this.reRender()
     this._resizeEpoch.update((n) => n + 1)
@@ -865,6 +869,9 @@ class Renderer {
     // Clear scroll subscriptions from previous render
     this.scrollRenderScope.dispose()
     this.scrollRenderScope = this.scope.child()
+
+    // Before the canvases are cleared, which can hide the scrollbar of the page for a moment
+    this.renderedContainerWidth = this.parent.clientWidth
 
     // Clear the canvases
     this.canvasWrapper.innerHTML = ''
