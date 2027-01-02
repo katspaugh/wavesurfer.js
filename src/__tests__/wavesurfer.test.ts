@@ -908,6 +908,84 @@ describe('WaveSurfer public methods', () => {
       ws.destroy()
     })
 
+    describe('when the media fails before its duration is known', () => {
+      const createFailingWs = async () => {
+        const media = createMedia()
+        Object.defineProperty(media, 'duration', { configurable: true, value: NaN, writable: true })
+        const ws = createWs({ media })
+        // Let the constructor's deferred init run before the listeners are added
+        await Promise.resolve()
+        const phases: string[] = []
+        const onError = jest.fn(() => phases.push(ws.getState().loadPhase.value))
+        ws.on('error', onError)
+        const fail = () => {
+          Object.defineProperty(media, 'error', { configurable: true, value: { code: 4, message: 'Format error' } })
+          media.dispatchEvent(new Event('error'))
+        }
+        return { ws, media, onError, phases, fail }
+      }
+
+      it('rejects load() with the media error and emits it once', async () => {
+        const { ws, onError, phases, fail } = await createFailingWs()
+        const onReady = jest.fn()
+        ws.on('ready', onReady)
+
+        const loadPromise = ws.load('http://x/a.mp3', [[0, 1]])
+        await Promise.resolve()
+        fail()
+
+        await expect(loadPromise).rejects.toThrow('Format error')
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(phases).toEqual(['error'])
+        expect(onReady).not.toHaveBeenCalled()
+        ws.destroy()
+      })
+
+      it('can load another audio from the error listener', async () => {
+        const { ws, onError, fail } = await createFailingWs()
+        let fallback: Promise<void> | undefined
+        ws.on('error', () => {
+          fallback = ws.load('http://x/b.mp3', [[0, 1]], 5)
+        })
+
+        const loadPromise = ws.load('http://x/a.mp3', [[0, 1]])
+        await Promise.resolve()
+        fail()
+
+        await expect(loadPromise).rejects.toThrow('Format error')
+        await fallback
+        expect(ws.getState().loadPhase.value).toBe('ready')
+        expect(onError).toHaveBeenCalledTimes(1)
+        ws.destroy()
+      })
+
+      it('rejects the newer of two loads that wait for the media', async () => {
+        const { ws, onError, fail } = await createFailingWs()
+        const first = ws.load('http://x/a.mp3', [[0, 1]])
+        const second = ws.load('http://x/b.mp3', [[0, 1]])
+        await expect(first).rejects.toMatchObject({ name: 'AbortError' })
+        fail()
+
+        await expect(second).rejects.toThrow('Format error')
+        expect(onError).toHaveBeenCalledTimes(1)
+        ws.destroy()
+      })
+
+      it('only emits an error that comes after the duration', async () => {
+        const { ws, media, onError, fail } = await createFailingWs()
+        const loadPromise = ws.load('http://x/a.mp3', [[0, 1]])
+        await Promise.resolve()
+        ;(media as any).duration = 10
+        media.dispatchEvent(new Event('loadedmetadata'))
+        await loadPromise
+        fail()
+
+        expect(onError).toHaveBeenCalledTimes(1)
+        expect(ws.getState().loadPhase.value).toBe('ready')
+        ws.destroy()
+      })
+    })
+
     it('destroy() before ready rejects load() with AbortError and emits error, unlike a superseded load', async () => {
       // Contract pinned by cypress/e2e/abort.cy.js / issue #3637: destroying
       // mid-load must reject the load() promise and emit 'error' -- this is
