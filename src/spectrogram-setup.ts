@@ -652,6 +652,8 @@ export function spectrogramSetup(
     wrapper.style.overflowX = 'hidden'
     wrapper.style.overflowY = 'hidden'
     externalScrollContainer.style.overflowX = scrollable ? 'auto' : 'hidden'
+    // The waveform it follows counts its scroll position from the left, also on a right-to-left page
+    externalScrollContainer.style.direction = scrollable ? 'ltr' : ''
     if (!scrollable && externalScrollContainer.scrollLeft !== 0) {
       externalScrollContainer.scrollLeft = 0
       lastSyncedScrollLeft = null

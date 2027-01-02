@@ -438,6 +438,22 @@ describe('Renderer', () => {
     expect(scrollContainer.style.width).toBe('')
   })
 
+  test('a scrolling waveform is left-to-right on a right-to-left page, its content is not', async () => {
+    const { scrollContainer, wrapper } = renderer as any
+    const computed = jest.spyOn(window, 'getComputedStyle').mockReturnValue({ direction: 'rtl' } as CSSStyleDeclaration)
+    await renderer.render(createAudioBuffer([[0, 0.5, -0.5]]))
+    expect(scrollContainer.style.direction).toBe('')
+
+    renderer.zoom(1000)
+    expect(scrollContainer.style.direction).toBe('ltr')
+    expect(wrapper.style.direction).toBe('rtl')
+
+    renderer.zoom(0)
+    expect(scrollContainer.style.direction).toBe('')
+    expect(wrapper.style.direction).toBe('')
+    computed.mockRestore()
+  })
+
   test('scrollIntoView updates scroll', () => {
     Object.defineProperty((renderer as any).scrollContainer, 'scrollWidth', { configurable: true, value: 100 })
     Object.defineProperty((renderer as any).scrollContainer, 'clientWidth', { configurable: true, value: 50 })
