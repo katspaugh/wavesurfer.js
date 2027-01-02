@@ -64,11 +64,14 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
   public seeking = false
   public autoplay = false
   public error: Error | null = null
-  // Owns only the one-shot 'ended' listener registered in stopAt() below (the
-  // raw-acquisition ESLint ban requires it go through Scope); disposed in
-  // destroy(). Everything else in this class is cleaned up manually because
-  // it isn't a DOM/timer/observer resource the ban covers.
+  // Owns only the one-shot 'ended' listener registered in stopAt() below and
+  // the 'timeupdate' timer of _play() (the raw-acquisition ESLint ban requires
+  // they go through Scope); disposed in destroy(). Everything else in this
+  // class is cleaned up manually because it isn't a DOM/timer/observer
+  // resource the ban covers.
   private scope = new Scope()
+  // Stops the 'timeupdate' events that _play() sends while the audio plays
+  private stopTimeUpdates: (() => void) | null = null
   // The stop scheduled by stopAt(), while it is still pending. Cleared as soon
   // as it stops being pending -- either because it fired, or because something
   // else (an explicit pause, a seek, a rate change) stopped the buffer node
@@ -279,9 +282,19 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this.bufferNode.start(this.audioContext.currentTime, currentPos)
     this.playStartTime = this.audioContext.currentTime
 
+    // Like an HTMLMediaElement, report the time while playing: Player's
+    // currentTime state is only updated from this event
+    this.stopTimeUpdates = this.scope.interval(() => this.emit('timeupdate'), 250)
+
     this.bufferNode.onended = () => {
       if (!this.paused && this.duration - this.currentTime < 0.01) {
-        this.pause()
+        this._pause()
+        // The 'ended' event fires with some latency: like an HTMLMediaElement,
+        // stop at the end of the track, not a little past it, or the time
+        // reported here would move back to the duration with 'ended'
+        this.playbackPosition = Math.min(this.playbackPosition, this.duration)
+        this.emit('pause')
+        this.emit('timeupdate')
         this.emit('ended')
       }
     }
@@ -325,6 +338,8 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     this.playbackPosition = this.currentTime
     this.paused = true
     this.waiting = false
+    this.stopTimeUpdates?.()
+    this.stopTimeUpdates = null
     // Clear onended before stopping to prevent spurious 'ended' event
     if (this.bufferNode) {
       this.bufferNode.onended = null
@@ -353,6 +368,8 @@ class WebAudioPlayer extends EventEmitter<WebAudioPlayerEvents> {
     if (this.paused) return
     this._pause()
     this.emit('pause')
+    // Report where it paused
+    this.emit('timeupdate')
   }
 
   /** Drop a pending stopAt(), so its 'ended' listener can no longer clamp the position */

@@ -1164,6 +1164,60 @@ describe('seeking events', () => {
   })
 })
 
+describe('timeupdate events', () => {
+  beforeEach(() => jest.useFakeTimers())
+  afterEach(() => jest.useRealTimers())
+
+  test('reports the time while playing, where it paused and at the end, like an HTMLMediaElement', () => {
+    const { audioContext, triggerOnended } = createMockAudioContext()
+    const player = new WebAudioPlayer(audioContext)
+    ;(player as any).buffer = createMockBuffer(10)
+    const times: number[] = []
+    player.on('timeupdate', () => times.push(player.currentTime))
+
+    audioContext.currentTime = 100
+    player.play()
+    audioContext.currentTime = 100.25
+    jest.advanceTimersByTime(250)
+    audioContext.currentTime = 100.5
+    jest.advanceTimersByTime(250)
+    expect(times).toEqual([0.25, 0.5])
+
+    audioContext.currentTime = 100.75
+    player.pause()
+    expect(times).toEqual([0.25, 0.5, 0.75])
+
+    // Nothing to report while paused
+    jest.advanceTimersByTime(1000)
+    expect(times).toEqual([0.25, 0.5, 0.75])
+
+    player.play()
+    audioContext.currentTime = 110
+    triggerOnended()
+    expect(times).toEqual([0.25, 0.5, 0.75, 10])
+    jest.advanceTimersByTime(1000)
+    expect(times).toHaveLength(4)
+  })
+
+  test('stops at the end of the track when the ended event of the node comes late', () => {
+    const { audioContext, triggerOnended } = createMockAudioContext()
+    const player = new WebAudioPlayer(audioContext)
+    ;(player as any).buffer = createMockBuffer(10)
+    const events: string[] = []
+    player.on('pause', () => events.push(`pause ${player.currentTime}`))
+    player.on('timeupdate', () => events.push(`timeupdate ${player.currentTime}`))
+    player.on('ended', () => events.push(`ended ${player.currentTime}`))
+
+    audioContext.currentTime = 100
+    player.play()
+    audioContext.currentTime = 110.005
+    triggerOnended()
+
+    expect(events).toEqual(['pause 10', 'timeupdate 10', 'ended 10'])
+    expect(player.currentTime).toBe(10)
+  })
+})
+
 describe('rate and mute events', () => {
   test('changing playbackRate emits ratechange, and setting the same rate does not', () => {
     const { audioContext } = createMockAudioContext()
