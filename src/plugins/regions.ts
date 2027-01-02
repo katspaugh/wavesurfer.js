@@ -1331,6 +1331,8 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
       let regionScope: Scope | null = null
       let startX = 0
       let startTime = 0
+      let startScroll = 0
+      let pointerX = 0
 
       const dragStream = createDragStream(wrapper, { threshold })
 
@@ -1338,15 +1340,20 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
       // scroll delta is replayed as an update to the edge being dragged, and
       // the container is kept scrolled to that edge.
       const scrollState: ScrollState = { scrollLeft: 0 }
+      const updateRegion = (dx: number) => {
+        if (!region) return
+        // The pointer drags the end while it is to the right of where it went down, otherwise the start.
+        // Its position is relative to the screen, so add how far the waveform has scrolled since then
+        const side = pointerX + scrollState.scrollLeft - startScroll > startX ? 'end' : 'start'
+        region._onUpdate(dx, side, startTime)
+        // Keep scrolling toward the edge being dragged. A concrete direction
+        // (not 'both') so the loop keeps going even once the drag-created
+        // region has grown wider than the viewport (adjustScroll ignores
+        // 'both' when both sides overflow).
+        adjustScroll(region, side === 'end' ? 'right' : 'left')
+      }
       const onScroll = createScrollHandler(scrollState, (scrollDiff) => {
-        if (region && scrollDiff !== 0) {
-          region._onUpdate(scrollDiff, scrollDiff > 0 ? 'end' : 'start', startTime)
-          // Keep scrolling toward the edge being grown. A concrete direction
-          // (not 'both') so the loop keeps going even once the drag-created
-          // region has grown wider than the viewport (adjustScroll ignores
-          // 'both' when both sides overflow).
-          adjustScroll(region, scrollDiff > 0 ? 'right' : 'left')
-        }
+        if (scrollDiff !== 0) updateRegion(scrollDiff)
       })
       let unsubscribeScroll: (() => void) | null = null
 
@@ -1366,8 +1373,10 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
           unsubscribeScroll = null
 
           startX = drag.x
+          pointerX = drag.x
           if (!ctx.wavesurfer) return
-          scrollState.scrollLeft = ctx.wavesurfer.getScroll()
+          startScroll = ctx.wavesurfer.getScroll()
+          scrollState.scrollLeft = startScroll
           unsubscribeScroll = ctx.scope.add(ctx.wavesurfer.on('scroll', onScroll))
           const duration = ctx.wavesurfer.getDuration()
           const { width } = ctx.wavesurfer.getWrapper().getBoundingClientRect()
@@ -1400,13 +1409,8 @@ const RegionsPlugin = definePlugin<RegionsPluginOptions | Record<string, never>,
           }
         } else if (drag.type === 'move' && drag.deltaX !== undefined) {
           // On drag move
-          if (region) {
-            // Update the end position of the region
-            // If we're dragging to the left, we need to update the start instead
-            region._onUpdate(drag.deltaX, drag.x > startX ? 'end' : 'start', startTime)
-            // Auto-scroll toward the edge being dragged
-            adjustScroll(region, drag.x > startX ? 'right' : 'left')
-          }
+          pointerX = drag.x
+          updateRegion(drag.deltaX)
         } else if (drag.type === 'end') {
           // On drag end
           unsubscribeScroll?.()
