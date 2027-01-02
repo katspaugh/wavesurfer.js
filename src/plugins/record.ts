@@ -240,9 +240,13 @@ function setupRecord(
   // even if stopMic() never ran; stopMic() calls these on a normal stop.
   let unsubscribeTrackEnded: (() => void)[] = []
   let recordedBlobUrl: string | null = null
-  // The 'record-end' listeners subscribed when destroy() stopped an active
-  // recording. MediaRecorder fires 'stop' from a queued task, after destroy()
-  // has cleared the listeners (unAll), so the final blob goes to these instead.
+  // The recorder whose 'stop' event, and with it the final blob, is still to
+  // come. stopRecording() makes it inactive, and stopMic() forgets
+  // `mediaRecorder`, before that.
+  let unfinishedRecorder: MediaRecorder | null = null
+  // The 'record-end' listeners subscribed when destroy() came before that event.
+  // MediaRecorder fires 'stop' from a queued task, after destroy() has cleared
+  // the listeners (unAll), so the final blob goes to these instead.
   let finalRecordEndListeners: RecordEndListener[] | null = null
 
   // Teardown on destroy(). Registered first, so the scope's LIFO disposal runs
@@ -250,7 +254,7 @@ function setupRecord(
   // and -- definePlugin disposes the scope before the 'destroy' event and
   // unAll() -- while the app's listeners are still subscribed.
   ctx.scope.add(() => {
-    if (isActive()) finalRecordEndListeners = host.recordEndListeners()
+    if (unfinishedRecorder) finalRecordEndListeners = host.recordEndListeners()
     applyOriginalOptionsIfNeeded()
     stopRecording()
     stopMic()
@@ -652,6 +656,7 @@ function setupRecord(
       previousRecorder.ondataavailable = null
       previousRecorder.onpause = null
       previousRecorder.onstop = null
+      unfinishedRecorder = null
       previousRecorder.stop()
       frameScheduler.stop()
       overrideHostOptionsAgain()
@@ -724,6 +729,7 @@ function setupRecord(
     recorder.onpause = () => emitWithBlob('record-pause')
 
     recorder.onstop = () => {
+      if (unfinishedRecorder === recorder) unfinishedRecorder = null
       // The recorder also stops on its own when its tracks are stopped, by stopMic() or by the app.
       // Leave the progress running if another recording has started since.
       if (!isActive()) frameScheduler.stop()
@@ -731,6 +737,7 @@ function setupRecord(
     }
 
     recorder.start(options.mediaRecorderTimeslice)
+    unfinishedRecorder = recorder
     micStream?.skipSound()
     lastStartTime = performance.now()
     lastDuration = 0
