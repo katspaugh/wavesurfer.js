@@ -177,6 +177,7 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
   public contentEditable = false
   public avoidOverlapping = true
   public updatingSide?: UpdateSide = undefined
+  private creationTime?: number // Where the pointer is while it creates the region
   public isRemoved = false
   /** True while the region body is being dragged; guards virtualization from detaching it mid-drag */
   public isDragging = false
@@ -596,10 +597,15 @@ class SingleRegion extends EventEmitter<RegionEvents> implements Region {
     let newEnd = !side || side === 'end' ? this.end + deltaSeconds : this.end
     const isRegionCreating = startTime !== undefined // startTime is passed when the region is being created.
     if (isRegionCreating) {
+      this.creationTime = (this.creationTime ?? startTime) + deltaSeconds
       if (this.updatingSide && this.updatingSide !== side) {
+        // The pointer has crossed the start of the drag. The edge that it was dragging may be somewhere else,
+        // because of the initial size or maxLength, so the other edge goes to the pointer
         if (this.updatingSide === 'start') {
+          newEnd = Math.max(startTime, this.creationTime)
           newStart = startTime
         } else {
+          newStart = Math.min(startTime, this.creationTime)
           newEnd = startTime
         }
       }
