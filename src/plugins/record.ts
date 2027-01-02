@@ -759,7 +759,11 @@ function setupRecord(
   const stopRecording = () => {
     if (isActive()) {
       const wasRecording = isRecording()
-      if (wasRecording) micStream?.addSound()
+      if (wasRecording) {
+        // As in pauseRecording(): the last progress tick can be long ago, e.g. in a background tab
+        duration = lastDuration + performance.now() - lastStartTime
+        micStream?.addSound()
+      }
       isWaveformPaused = true
       mediaRecorder?.stop()
       frameScheduler.stop()
