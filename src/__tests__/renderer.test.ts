@@ -1,4 +1,5 @@
 import Renderer from '../renderer.js'
+import { MAX_NODES } from '../renderer-utils.js'
 import WaveSurfer, { type WaveSurferOptions } from '../wavesurfer.js'
 
 declare global {
@@ -220,6 +221,45 @@ describe('Renderer', () => {
     ;(renderer as any).renderMultiCanvas(data, { barWidth: 1 }, 200, 10, canvasContainer, progressContainer)
     expect(canvasContainer.querySelector('canvas')).not.toBeNull()
   })
+
+  it.each([false, true])(
+    'reuses overlapping tiles on scroll cleanup only for built-in drawing (custom renderer: %s)',
+    async (custom) => {
+      const renderFunction = custom ? jest.fn() : undefined
+      const ws = WaveSurfer.create({ container, minPxPerSec: 100, renderFunction })
+      const wrapper = ws.getWrapper()
+      const scroll = wrapper.parentElement!
+      Object.defineProperty(scroll, 'clientWidth', { value: 100 })
+      Object.defineProperty(scroll, 'scrollWidth', { value: 3000 })
+      const move = (left: number) => {
+        ws.setScroll(left)
+        scroll.dispatchEvent(new Event('scroll'))
+      }
+      const canvases = () => Array.from(wrapper.querySelectorAll('canvas'))
+      await ws.load('', [Array(3000).fill(0.5)], 30)
+
+      // The first viewport draws three tiles. Each step brings one more into range.
+      for (let i = 1; i <= MAX_NODES - 2; i++) move(i * 100)
+      const before = canvases()
+      expect(before).toHaveLength((MAX_NODES + 1) * 2)
+      renderFunction?.mockClear()
+
+      // One pixel triggers cleanup without changing the set of visible and prefetched tiles.
+      move((MAX_NODES - 2) * 100 + 1)
+      const after = canvases()
+      expect(after).toHaveLength(4 * 2)
+      if (renderFunction) {
+        expect(renderFunction).toHaveBeenCalledTimes(4)
+      } else {
+        const expected = before.filter((canvas) => parseInt(canvas.style.left, 10) >= (MAX_NODES - 3) * 100)
+        after.forEach((canvas, i) => expect(canvas).toBe(expected[i]))
+      }
+      // A jump outside the previous range must draw fresh tiles.
+      move(2200)
+      expect(canvases().filter((canvas) => canvas.style.left === '2200px')).toHaveLength(2)
+      ws.destroy()
+    },
+  )
 
   test('renderChannel creates containers', () => {
     const data = [new Float32Array([0, 1])]
