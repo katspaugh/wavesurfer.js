@@ -352,9 +352,8 @@ describe('WaveSurfer public methods', () => {
   test('play sets start and end', async () => {
     const ws = createWs()
     Object.defineProperty(ws.getMediaElement()!, 'paused', { configurable: true, value: false })
-    const spy = jest.spyOn(ws, 'setTime')
     await ws.play(2, 4)
-    expect(spy).toHaveBeenCalledWith(2)
+    expect(ws.getCurrentTime()).toBe(2)
     expect((ws as any).stopAtPosition).toBe(4)
   })
 
@@ -455,6 +454,20 @@ describe('WaveSurfer public methods', () => {
     const next = createMedia()
     Object.defineProperty(next, 'paused', { configurable: true, value: false })
     ws.setMediaElement(next)
+    next.currentTime = 10
+    next.dispatchEvent(new Event('timeupdate'))
+    expect(next.pause).not.toHaveBeenCalled()
+  })
+
+  test('setMediaElement drops the stop of a play(start, end) that is still pending', async () => {
+    const media = createMedia()
+    const ws = createWs({ media })
+    const playing = ws.play(0, 5)
+
+    const next = createMedia()
+    Object.defineProperty(next, 'paused', { configurable: true, value: false })
+    ws.setMediaElement(next)
+    await playing
     next.currentTime = 10
     next.dispatchEvent(new Event('timeupdate'))
     expect(next.pause).not.toHaveBeenCalled()
@@ -621,6 +634,48 @@ describe('WaveSurfer public methods', () => {
     media.dispatchEvent(new Event('timeupdate'))
 
     expect(media.pause).not.toHaveBeenCalled()
+    ws.destroy()
+  })
+
+  test('does not keep the play(start, end) stop when a seek comes before playback starts', async () => {
+    const ws = createWs()
+    const media = ws.getMediaElement() as HTMLMediaElement & { play: jest.Mock; pause: jest.Mock }
+    Object.defineProperty(media, 'readyState', { configurable: true, value: 4 })
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    // A play() promise that is still pending, like one waiting for data to arrive
+    let resolvePlay!: () => void
+    media.play.mockReturnValueOnce(new Promise<void>((resolve) => (resolvePlay = resolve)))
+
+    const playing = ws.play(1, 5)
+    ws.setTime(7)
+    resolvePlay()
+    await playing
+    media.dispatchEvent(new Event('timeupdate'))
+
+    expect(media.pause).not.toHaveBeenCalled()
+    expect(ws.getCurrentTime()).toBe(7)
+    ws.destroy()
+  })
+
+  test('keeps the stop of a play(start, end) called by a listener during the seek of another one', async () => {
+    const ws = createWs()
+    const media = ws.getMediaElement() as HTMLMediaElement & { play: jest.Mock; pause: jest.Mock }
+    Object.defineProperty(media, 'paused', { configurable: true, value: false })
+    let nested: Promise<void> | undefined
+    ws.once('timeupdate', () => {
+      nested = ws.play(10, 15)
+    })
+
+    await ws.play(1, 5)
+    await nested
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(media.pause).not.toHaveBeenCalled()
+    expect(ws.getCurrentTime()).toBe(10)
+
+    media.currentTime = 15.01
+    media.dispatchEvent(new Event('timeupdate'))
+    expect(media.pause).toHaveBeenCalledTimes(1)
+    expect(ws.getCurrentTime()).toBe(15)
     ws.destroy()
   })
 

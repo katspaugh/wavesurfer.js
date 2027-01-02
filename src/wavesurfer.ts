@@ -1023,6 +1023,12 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
   /** Jump to a specific time in the audio (in seconds) */
   public setTime(time: number) {
     if (this.isDestroyed) return
+    // A play(start, end) that is still pending must not arm its stop after this seek
+    this.playRequest++
+    this.seek(time)
+  }
+
+  private seek(time: number) {
     this.stopAtPosition = null
     // The player doesn't know the duration when there are peaks but no audio, so limit the time here
     const duration = this.getDuration()
@@ -1120,12 +1126,14 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
     // that Player.destroy() deliberately leaves untouched (user-supplied
     // elements). Resolve as a no-op, consistent with the other mutators.
     if (this.isDestroyed) return
+    // Before the seek: a 'timeupdate' listener can call play() during it, and that newer call must win
     const request = ++this.playRequest
     if (start != null) {
-      this.setTime(start)
+      this.seek(start)
     }
 
     const playResult = await this.player.play()
+    // A seek that lands while play() is still pending drops the stop, like a later one.
     // A pause that lands while play() is still pending aborts it: the promise
     // then resolves quietly, but nothing is playing, so there is no stop to arm.
     // Arming it anyway would make a later play() stop at this old end, even
@@ -1173,6 +1181,7 @@ class WaveSurfer extends EventEmitter<WaveSurferEvents> {
       // The 'pause' of the previous media is no longer heard, so end its progress updates and pending stop here
       this.frameScheduler.stop()
       this.stopAtPosition = null
+      this.playRequest++
     }
     // Re-classify: the new media may be (or replace) a WebAudioPlayer
     this.webAudioPlayer = element instanceof WebAudioPlayer ? element : null
