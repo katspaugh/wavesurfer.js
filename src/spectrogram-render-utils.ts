@@ -807,14 +807,15 @@ export function efficientResample(frequenciesData: Uint8Array[][], targetWidth: 
  * Format frequency value for display
  */
 export function freqType(freq: number): string {
-  return freq >= 1000 ? (freq / 1000).toFixed(1) : Math.round(freq).toString()
+  // pick the unit from the rounded value, so 999.6 Hz reads 1.0 kHz and not 1000 Hz
+  return Math.round(freq) >= 1000 ? (freq / 1000).toFixed(1) : Math.round(freq).toString()
 }
 
 /**
  * Get frequency unit for display
  */
 export function unitType(freq: number): string {
-  return freq >= 1000 ? 'kHz' : 'Hz'
+  return Math.round(freq) >= 1000 ? 'kHz' : 'Hz'
 }
 
 /**
