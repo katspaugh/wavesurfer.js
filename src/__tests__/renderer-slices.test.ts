@@ -100,6 +100,72 @@ describe('sliceChannelData', () => {
     // from half to three quarters of each: 50 to 75, 20 to 30, and floor(3.5) to floor(5.25) = 3 to 5
     expect(views.map((view) => view.length)).toEqual([25, 10, 2])
   })
+
+  describe('with fewer samples than points', () => {
+    const stretch = (channel: ChannelData[number], offset = 0, clampedWidth = 1000) =>
+      Array.from(
+        actualSlice({
+          channelData: [channel],
+          offset,
+          clampedWidth,
+          totalWidth: 1000,
+          readOnly: true,
+          points: clampedWidth,
+        })[0],
+      )
+
+    test('returns a value for each point, on a line between the samples', () => {
+      const points = stretch([0, -1, 0.5, 0.5])
+
+      expect(points).toHaveLength(1000)
+      expect(points[0]).toBe(0)
+      expect(points[125]).toBeCloseTo(0.5)
+      expect(points[250]).toBe(1)
+      expect(points[375]).toBeCloseTo(0.75)
+      expect(points[500]).toBe(0.5)
+      // The last sample goes on up to the end
+      expect(points[999]).toBe(0.5)
+    })
+
+    test('keeps the full height of every sample, also when they fall between two points', () => {
+      const channel = Float32Array.from({ length: 700 }, (_, i) => (i % 7 === 0 ? 1 : 0))
+      expect(stretch(channel).filter((value) => value === 1)).toHaveLength(100)
+    })
+
+    test.each([3, 10, 33, 700])('the parts of %i samples join up to the whole', (length) => {
+      const [channel] = audio(1, length)
+      const whole = stretch(channel)
+      const parts = [0, 130, 260, 390, 520, 650, 780, 910].flatMap((offset) =>
+        stretch(channel, offset, Math.min(130, 1000 - offset)),
+      )
+
+      expect(parts).toHaveLength(1000)
+      parts.forEach((value, x) => expect(value).toBeCloseTo(whole[x]))
+    })
+
+    test('a channel with enough samples is not stretched', () => {
+      const [channel] = audio(1, 1000)
+      expect(stretch(channel, 0, 500)).toEqual(Array.from(channel.subarray(0, 500)))
+    })
+
+    test('one sample for each point is enough, also when the position of a part is not exact', () => {
+      // 390 / 710 * 710 is 390.00000000000006
+      const [channel] = audio(1, 710)
+      for (let offset = 0; offset < 710; offset += 130) {
+        const part = { channelData: [channel], offset, clampedWidth: Math.min(130, 710 - offset), totalWidth: 710 }
+        expect(actualSlice({ ...part, points: part.clampedWidth })).toEqual(actualSlice(part))
+      }
+    })
+
+    test('a single sample goes on over a very wide canvas', () => {
+      const part = { channelData: [[0.5]], offset: 0, clampedWidth: 100, totalWidth: 1e9, points: 100 }
+      expect(Array.from(actualSlice(part)[0])).toEqual(Array(100).fill(0.5))
+    })
+
+    test('an empty channel stays empty', () => {
+      expect(stretch(new Float32Array(0))).toEqual([])
+    })
+  })
 })
 
 describe('Renderer slices', () => {
@@ -211,6 +277,61 @@ describe('Renderer slices', () => {
       // Without split channels the first two are drawn together; with them, every channel on its own
       const expectedChannels = options.splitChannels ? channelCount : Math.min(2, channelCount)
       expect(channelsDrawn.size).toBe(expectedChannels)
+    })
+  })
+
+  describe('peaks of a low resolution, zoomed in', () => {
+    const peaks = [Float32Array.from({ length: 10 }, (_, i) => (i === 4 ? 1 : 0.5))]
+
+    test('draws a bar at every position of every canvas', async () => {
+      // 3000 px wide, on canvases of 400 px, so there are 1.33 peaks per canvas
+      const { log } = await draw(peaks, { minPxPerSec: 3000, barWidth: 3, barGap: 1 }, false)
+
+      const canvases = new Set(log.filter(([, what]) => what === 'rect').map(([canvas]) => canvas))
+      expect(canvases.size).toBeGreaterThan(1)
+      canvases.forEach((id) => {
+        const bars = log.filter(([canvas, what]) => canvas === id && what === 'rect').map(([, , x]) => x)
+        expect(bars).toEqual(Array.from({ length: 100 }, (_, i) => i * 4))
+      })
+    })
+
+    test.each([1, 2])('a peak does not show on the bars next to it (pixel ratio %i)', async (pixelRatio) => {
+      const originalPixelRatio = window.devicePixelRatio
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: pixelRatio })
+      try {
+        // Fewer peaks than pixels, but two for each of the 100 bars
+        const peak = [Float32Array.from({ length: 200 }, (_, i) => (i === 1 ? 1 : 0))]
+        const { log } = await draw(peak, { barWidth: 3, barGap: 1 }, false)
+
+        const bars = log.filter(([, what]) => what === 'rect')
+        expect(bars).toHaveLength(100)
+        const tall = bars.filter(([, , , , , height]) => (height as number) > 1)
+        expect(tall.map(([, , x]) => x)).toEqual([4 * pixelRatio])
+      } finally {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: originalPixelRatio })
+      }
+    })
+
+    test('draws a line that goes on from one canvas to the next', async () => {
+      const { log } = await draw(peaks, { minPxPerSec: 3000 }, false)
+
+      const lines = [...new Set(log.filter(([, what]) => what === 'lineTo').map(([canvas]) => canvas))].map((id) =>
+        log.filter(([canvas, what, , y]) => canvas === id && what === 'lineTo' && (y as number) < 20),
+      )
+      expect(lines.length).toBeGreaterThan(1)
+      for (let i = 1; i < lines.length; i++) {
+        const [, , lastX, lastY] = lines[i - 1][lines[i - 1].length - 1]
+        const [, , firstX, firstY] = lines[i][0]
+        expect([lastX, firstX]).toEqual([399, 0])
+        expect(Math.abs((lastY as number) - (firstY as number))).toBeLessThanOrEqual(1)
+      }
+    })
+
+    test('a custom renderFunction gets the peaks as they are', async () => {
+      const renderFunction = jest.fn()
+      await draw(peaks, { renderFunction }, false)
+
+      expect(renderFunction.mock.calls[0][0]).toEqual(peaks)
     })
   })
 
