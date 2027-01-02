@@ -750,7 +750,9 @@ class Renderer {
         clampedWidth: slot.width,
         totalWidth,
         readOnly: !options.renderFunction,
-        pixels: options.renderFunction ? 0 : Math.round(slot.width * pixelRatio),
+        points: options.renderFunction
+          ? 0
+          : utils.countCanvasPoints(Math.round(slot.width * pixelRatio), options, pixelRatio),
       })
       this.renderSingleCanvas(data, options, slot.width, height, slot.offset, canvasContainer, progressContainer)
     }

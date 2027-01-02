@@ -101,7 +101,7 @@ describe('sliceChannelData', () => {
     expect(views.map((view) => view.length)).toEqual([25, 10, 2])
   })
 
-  describe('with fewer samples than pixels', () => {
+  describe('with fewer samples than points', () => {
     const stretch = (channel: ChannelData[number], offset = 0, clampedWidth = 1000) =>
       Array.from(
         actualSlice({
@@ -110,24 +110,24 @@ describe('sliceChannelData', () => {
           clampedWidth,
           totalWidth: 1000,
           readOnly: true,
-          pixels: clampedWidth,
+          points: clampedWidth,
         })[0],
       )
 
-    test('returns a value for each pixel, on a line between the samples', () => {
-      const pixels = stretch([0, -1, 0.5, 0.5])
+    test('returns a value for each point, on a line between the samples', () => {
+      const points = stretch([0, -1, 0.5, 0.5])
 
-      expect(pixels).toHaveLength(1000)
-      expect(pixels[0]).toBe(0)
-      expect(pixels[125]).toBeCloseTo(0.5)
-      expect(pixels[250]).toBe(1)
-      expect(pixels[375]).toBeCloseTo(0.75)
-      expect(pixels[500]).toBe(0.5)
+      expect(points).toHaveLength(1000)
+      expect(points[0]).toBe(0)
+      expect(points[125]).toBeCloseTo(0.5)
+      expect(points[250]).toBe(1)
+      expect(points[375]).toBeCloseTo(0.75)
+      expect(points[500]).toBe(0.5)
       // The last sample goes on up to the end
-      expect(pixels[999]).toBe(0.5)
+      expect(points[999]).toBe(0.5)
     })
 
-    test('keeps the full height of every sample, also when they fall between two pixels', () => {
+    test('keeps the full height of every sample, also when they fall between two points', () => {
       const channel = Float32Array.from({ length: 700 }, (_, i) => (i % 7 === 0 ? 1 : 0))
       expect(stretch(channel).filter((value) => value === 1)).toHaveLength(100)
     })
@@ -146,6 +146,20 @@ describe('sliceChannelData', () => {
     test('a channel with enough samples is not stretched', () => {
       const [channel] = audio(1, 1000)
       expect(stretch(channel, 0, 500)).toEqual(Array.from(channel.subarray(0, 500)))
+    })
+
+    test('one sample for each point is enough, also when the position of a part is not exact', () => {
+      // 390 / 710 * 710 is 390.00000000000006
+      const [channel] = audio(1, 710)
+      for (let offset = 0; offset < 710; offset += 130) {
+        const part = { channelData: [channel], offset, clampedWidth: Math.min(130, 710 - offset), totalWidth: 710 }
+        expect(actualSlice({ ...part, points: part.clampedWidth })).toEqual(actualSlice(part))
+      }
+    })
+
+    test('a single sample goes on over a very wide canvas', () => {
+      const part = { channelData: [[0.5]], offset: 0, clampedWidth: 100, totalWidth: 1e9, points: 100 }
+      expect(Array.from(actualSlice(part)[0])).toEqual(Array(100).fill(0.5))
     })
 
     test('an empty channel stays empty', () => {
@@ -279,6 +293,23 @@ describe('Renderer slices', () => {
         const bars = log.filter(([canvas, what]) => canvas === id && what === 'rect').map(([, , x]) => x)
         expect(bars).toEqual(Array.from({ length: 100 }, (_, i) => i * 4))
       })
+    })
+
+    test.each([1, 2])('a peak does not show on the bars next to it (pixel ratio %i)', async (pixelRatio) => {
+      const originalPixelRatio = window.devicePixelRatio
+      Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: pixelRatio })
+      try {
+        // Fewer peaks than pixels, but two for each of the 100 bars
+        const peak = [Float32Array.from({ length: 200 }, (_, i) => (i === 1 ? 1 : 0))]
+        const { log } = await draw(peak, { barWidth: 3, barGap: 1 }, false)
+
+        const bars = log.filter(([, what]) => what === 'rect')
+        expect(bars).toHaveLength(100)
+        const tall = bars.filter(([, , , , , height]) => (height as number) > 1)
+        expect(tall.map(([, , x]) => x)).toEqual([4 * pixelRatio])
+      } finally {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: originalPixelRatio })
+      }
     })
 
     test('draws a line that goes on from one canvas to the next', async () => {

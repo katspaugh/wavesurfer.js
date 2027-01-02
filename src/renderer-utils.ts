@@ -383,20 +383,30 @@ export function computeCanvasPlan({
   return { singleCanvasWidth, numCanvases, slots }
 }
 
+/** How many points a canvas shows: one for each bar, or one for each device pixel of a line */
+export function countCanvasPoints(canvasWidth: number, options: WaveSurferOptions, pixelRatio: number): number {
+  if (!shouldRenderBars(options)) return canvasWidth
+  const { barWidth, barGap } = resolveBarDimensions(options, pixelRatio)
+  return Math.round(canvasWidth / (barWidth + barGap || 1))
+}
+
+// Positions are fractions of a waveform times its length, so a whole one can come out slightly off
+const POSITION_TOLERANCE = 1e-6
+
 /**
- * The absolute values of a channel between two positions, one for each pixel, for a channel with fewer
- * samples than pixels. The pixels between two samples are on a straight line from one to the other.
+ * The absolute values of a channel between two positions, one for each point, for a channel with fewer
+ * samples than points. The points between two samples are on a straight line from one to the other.
  */
-function stretchChannel(channel: Float32Array | number[], start: number, end: number, pixels: number): Float32Array {
-  const samplesPerPixel = (end - start) / pixels
+function stretchChannel(channel: Float32Array | number[], start: number, end: number, points: number): Float32Array {
+  const samplesPerPoint = (end - start) / points
   const getPeak = (index: number) => Math.abs(channel[Math.min(index, channel.length - 1)])
 
-  return Float32Array.from({ length: pixels }, (_, x) => {
-    const position = start + x * samplesPerPixel
-    const next = Math.ceil(position)
-    // A sample that is on this pixel keeps its full height
-    if (next < position + samplesPerPixel) return getPeak(next)
-    const previous = next - 1
+  return Float32Array.from({ length: points }, (_, i) => {
+    const position = start + i * samplesPerPoint
+    const next = Math.ceil(position - POSITION_TOLERANCE)
+    // A sample that is on this point keeps its full height
+    if (next < position + samplesPerPoint - POSITION_TOLERANCE) return getPeak(next)
+    const previous = Math.max(next - 1, 0)
     return getPeak(previous) + (getPeak(next) - getPeak(previous)) * (position - previous)
   })
 }
@@ -408,11 +418,11 @@ function stretchChannel(channel: Float32Array | number[], start: number, end: nu
  * but viewed (`subarray`), which costs nothing however long the audio is. A
  * view shares the audio's memory, so writing to one writes to the audio.
  *
- * With `pixels`, the width of the canvas in device pixels, a channel that has
- * fewer samples under the canvas than that (peaks of a low resolution, zoomed
- * in) is stretched to one value per pixel. A canvas rarely starts or ends right
- * at such a sample, so whole samples alone would draw it in the wrong place and
- * leave a gap to the next canvas.
+ * With `points`, the number of bars or pixels that the canvas shows, a channel
+ * that has fewer samples under the canvas than that (peaks of a low resolution,
+ * zoomed in) is stretched to one value per point. A canvas rarely starts or ends
+ * right at such a sample, so whole samples alone would draw it in the wrong
+ * place and leave a gap to the next canvas.
  */
 export function sliceChannelData({
   channelData,
@@ -420,20 +430,20 @@ export function sliceChannelData({
   clampedWidth,
   totalWidth,
   readOnly = false,
-  pixels = 0,
+  points = 0,
 }: {
   channelData: ChannelData
   offset: number
   clampedWidth: number
   totalWidth: number
   readOnly?: boolean
-  pixels?: number
+  points?: number
 }): ChannelData {
   return channelData.map((channel) => {
     const startPosition = (offset / totalWidth) * channel.length
     const endPosition = ((offset + clampedWidth) / totalWidth) * channel.length
-    if (channel.length > 0 && endPosition - startPosition < pixels) {
-      return stretchChannel(channel, startPosition, endPosition, pixels)
+    if (channel.length > 0 && endPosition - startPosition < points - POSITION_TOLERANCE) {
+      return stretchChannel(channel, startPosition, endPosition, points)
     }
     const start = Math.floor(startPosition)
     const end = Math.floor(endPosition)
