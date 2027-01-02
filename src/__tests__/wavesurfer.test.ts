@@ -729,6 +729,25 @@ describe('WaveSurfer public methods', () => {
     ws.destroy()
   })
 
+  test('reflects the minPxPerSec option in reactive state', () => {
+    const ws = createWs({ minPxPerSec: 50 })
+    expect(ws.getState().zoom.value).toBe(50)
+    ws.setOptions({ minPxPerSec: 100 })
+    expect(ws.getState().zoom.value).toBe(100)
+    ws.setOptions({ minPxPerSec: undefined })
+    expect(ws.getState().zoom.value).toBe(0)
+    ws.destroy()
+  })
+
+  test('reflects the peaks given to setOptions() in reactive state', async () => {
+    const ws = createWs({ peaks: [[0, 0.5, 1]], duration: 1 })
+    await new Promise((resolve) => ws.once('ready', resolve))
+    const peaks = [[1, 0.5, 0]]
+    ws.setOptions({ peaks })
+    expect(ws.getState().peaks.value).toBe(peaks)
+    ws.destroy()
+  })
+
   test('wires the renderer scroll signals into state.scrollPosition', () => {
     const ws = createWs()
     const renderer = getRenderer()
