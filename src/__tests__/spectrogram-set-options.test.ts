@@ -221,6 +221,55 @@ describe('SpectrogramPlugin loadFrequenciesData', () => {
     expect(createImageBitmapMock).toHaveBeenCalledTimes(2)
     expect(firstPixel()).not.toEqual(before)
   })
+
+  describe('with frequenciesDataUrl', () => {
+    const FIRST = 'https://example.com/first.json'
+    const SECOND = 'https://example.com/second.json'
+
+    const response = (value: number) => ({
+      ok: true,
+      json: async () => makeFrequencies(value).map((channel) => channel.map((column) => Array.from(column))),
+    })
+
+    // The second data is the loudest there is, which the gray color map draws in black
+    const drawsSecond = () => {
+      const calls = createImageBitmapMock.mock.calls as any[][]
+      return calls[calls.length - 1][0].data[0] === 0
+    }
+
+    it('draws the loaded data again on a redraw', async () => {
+      globalThis.fetch = jest.fn(async (url) => response(url === SECOND ? 255 : 0)) as any
+      const h = createPlugin({ colorMap: 'gray', frequenciesDataUrl: FIRST, sampleRate: 8000 })
+      jest.advanceTimersByTime(50)
+      await flush()
+      expect(drawsSecond()).toBe(false)
+
+      await h.plugin.loadFrequenciesData(SECOND)
+      expect(drawsSecond()).toBe(true)
+
+      h.emitter.emit('redraw')
+      jest.advanceTimersByTime(50)
+      await flush()
+      expect(createImageBitmapMock).toHaveBeenCalledTimes(3)
+      expect(drawsSecond()).toBe(true)
+    })
+
+    it('ignores the previous data when it arrives after the loaded data', async () => {
+      let respondToFirst: (value: unknown) => void = () => undefined
+      globalThis.fetch = jest.fn((url) =>
+        url === SECOND ? Promise.resolve(response(255)) : new Promise((resolve) => (respondToFirst = resolve)),
+      ) as any
+      const h = createPlugin({ colorMap: 'gray', frequenciesDataUrl: FIRST, sampleRate: 8000 })
+      jest.advanceTimersByTime(50)
+      await flush()
+
+      await h.plugin.loadFrequenciesData(SECOND)
+      respondToFirst(response(0))
+      await flush()
+      expect(drawsSecond()).toBe(true)
+      expect(h.events.error).not.toHaveBeenCalled()
+    })
+  })
 })
 
 describe('SpectrogramPlugin setOptions in full rendering mode', () => {

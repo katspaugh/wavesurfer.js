@@ -483,7 +483,7 @@ export function spectrogramSetup(
   // spectrogram-windowing.ts for the segment manager both paths share).
   const isWindowed = (options.rendering ?? 'full') === 'windowed'
 
-  const frequenciesDataUrl = options.frequenciesDataUrl
+  let frequenciesDataUrl: string | URL | undefined = options.frequenciesDataUrl
 
   const useWebWorker = options.useWebWorker === true
 
@@ -837,6 +837,12 @@ export function spectrogramSetup(
     }
     const data = await resp.json()
     if (ctx.scope.disposed) return
+    if (frequenciesDataUrl) {
+      // loadFrequenciesData() has drawn other data while a redraw was still loading the previous one
+      if (beforeReady && url !== frequenciesDataUrl) return
+      // The next redraws draw this data too
+      frequenciesDataUrl = url
+    }
     // frequenciesDataUrl's contract (see SpectrogramPluginOptions.frequenciesDataUrl) is that
     // the JSON already IS a Uint8Array[][]-shaped nested array; parsed JSON can only ever
     // produce plain number arrays (never real Uint8Array instances), but every consumer below
