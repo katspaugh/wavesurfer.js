@@ -459,6 +459,26 @@ describe('ZoomPlugin', () => {
       expect(requestedScroll[1]).toBeCloseTo(0.6 * 53 - 30)
     })
 
+    test('re-derives the anchor after a programmatic zoom at the same scroll position', () => {
+      const { container, wrapper } = createDom()
+      const { wavesurfer } = createWaveSurfer(container, wrapper, 10)
+      wavesurfer.zoom.mockImplementation((pxPerSec: number) => {
+        wavesurfer.options.minPxPerSec = pxPerSec
+      })
+      wavesurfer.getScroll.mockImplementation(() => container.scrollLeft)
+      ZoomPlugin.create({ deltaThreshold: 0 })._init(wavesurfer as any)
+
+      const wheel = () => container.dispatchEvent(new WheelEvent('wheel', { deltaY: -10, clientX: 30 }))
+      wheel()
+      expect(container.scrollLeft).toBeCloseTo(3)
+
+      wavesurfer.zoom(70)
+      wheel()
+
+      expect(wavesurfer.zoom).toHaveBeenLastCalledWith(75)
+      expect(container.scrollLeft).toBeCloseTo(((3 + 30) / 70) * 75 - 30)
+    })
+
     test('re-derives the anchor when the pointer moves between steps', () => {
       const { container, wrapper } = createDom()
       const { wavesurfer } = createWaveSurfer(container, wrapper, 10)
